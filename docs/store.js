@@ -22,7 +22,7 @@ export function createLocalStore() {
     mode: 'local',
     user: { uid: 'local', email: '', emailVerified: true },
     onAuth(cb) { cb(this.user); return () => {}; },
-    async findFamily() { return data.family ? { status: 'member', fid: 'local' } : { status: 'none' }; },
+    async findFamily() { return { memberOf: data.family ? [{ fid: 'local', owner: true }] : [], invite: null }; },
     async createFamily(profile) { data.family = { ...emptyFamily(), profile }; save(); return 'local'; },
     open(fid, onFamily, onEntries) { famCb = onFamily; entCb = onEntries; emit(); return () => { famCb = entCb = null; }; },
     async updateFamily(patch) { applyPaths(data.family, patch); save(); emit(); },
@@ -51,6 +51,11 @@ export async function createCloudStore(config) {
   const famRef = () => fb.doc(db, 'families', fid);
   const entCol = () => fb.collection(db, 'families', fid, 'entries');
   const lc = (s) => String(s || '').trim().toLowerCase();
+  // Link trong email xác minh đưa người dùng quay lại app (cần tên miền nằm trong Authorized domains)
+  async function sendVerify(user) {
+    try { await fb.sendEmailVerification(user, { url: location.origin + location.pathname }); }
+    catch (e) { if (String(e.code || '').includes('unauthorized-continue-uri') || String(e.code || '').includes('invalid-continue-uri')) await fb.sendEmailVerification(user); else throw e; }
+  }
 
   const store = {
     mode: 'cloud',
@@ -64,9 +69,9 @@ export async function createCloudStore(config) {
     async signIn(email, pw) { await fb.signInWithEmailAndPassword(auth, lc(email), pw); },
     async signUp(email, pw) {
       const cred = await fb.createUserWithEmailAndPassword(auth, lc(email), pw);
-      try { await fb.sendEmailVerification(cred.user); } catch {}
+      try { await sendVerify(cred.user); } catch {}
     },
-    async resendVerify() { if (auth.currentUser) await fb.sendEmailVerification(auth.currentUser); },
+    async resendVerify() { if (auth.currentUser) await sendVerify(auth.currentUser); },
     async reloadUser() {
       if (!auth.currentUser) return null;
       await auth.currentUser.reload();
@@ -81,18 +86,29 @@ export async function createCloudStore(config) {
 
     async findFamily() {
       const u = store.user;
-      const mine = await fb.getDocs(fb.query(fb.collection(db, 'families'), fb.where('members', 'array-contains', u.uid), fb.limit(1)));
-      if (!mine.empty) return { status: 'member', fid: mine.docs[0].id };
-      if (u.email) {
+      const mine = await fb.getDocs(fb.query(fb.collection(db, 'families'), fb.where('members', 'array-contains', u.uid)));
+      const memberOf = mine.docs.map((d) => ({ fid: d.id, owner: d.data().ownerUid === u.uid, ownerEmail: (d.data().memberEmails || [])[0] || '', name: (d.data().profile || {}).motherName || '' }));
+      let invite = null;
+      if (u.email && u.emailVerified) {
         try {
           const inv = await fb.getDocs(fb.query(fb.collection(db, 'families'), fb.where('invites', 'array-contains', u.email), fb.limit(1)));
-          if (!inv.empty) {
+          if (!inv.empty && !memberOf.some((m) => m.fid === inv.docs[0].id)) {
             const d = inv.docs[0].data();
-            return { status: 'invited', fid: inv.docs[0].id, ownerEmail: (d.memberEmails || [])[0] || '' };
+            invite = { fid: inv.docs[0].id, ownerEmail: (d.memberEmails || [])[0] || '' };
           }
-        } catch (e) { /* chưa xác minh email thì quy tắc có thể chặn truy vấn */ }
+        } catch (e) { /* quy tắc chặn khi chưa xác minh */ }
       }
-      return { status: 'none' };
+      return { memberOf, invite };
+    },
+    async deleteFamily(id) {
+      const qs = await fb.getDocs(fb.collection(db, 'families', id, 'entries'));
+      const docs = qs.docs;
+      for (let i = 0; i < docs.length; i += 400) {
+        const b = fb.writeBatch(db);
+        docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
+        await b.commit();
+      }
+      await fb.deleteDoc(fb.doc(db, 'families', id));
     },
     async createFamily(profile) {
       const u = store.user;

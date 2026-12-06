@@ -2,10 +2,19 @@ import * as C from './core.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.6.0';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
+
+const APP_URL = location.origin + location.pathname;
+const INV_KEY = 'songthai.inviteEmail';
+// Link mời dạng ...?moi=email → nhớ lại email được mời để hướng dẫn đúng
+(() => { const m = new URLSearchParams(location.search).get('moi'); if (m) { localStorage.setItem(INV_KEY, m.trim().toLowerCase()); history.replaceState(null, '', APP_URL); } })();
+const pendingInvite = () => localStorage.getItem(INV_KEY) || '';
+function inviteMessage(email) {
+  return `Mời bạn cùng theo dõi thai kỳ song thai.\nMở link: ${APP_URL}?moi=${encodeURIComponent(email)}\n1) Bấm "Tạo tài khoản mới" bằng đúng email ${email}\n2) Mở hộp thư, bấm link xác minh (xem cả mục Spam/Quảng cáo)\n3) Quay lại app, bấm "Tôi đã xác minh" rồi "Tham gia".`;
+}
 
 const S = {
   store: null, user: null, fid: null, family: null, entries: [],
@@ -30,14 +39,29 @@ async function boot() {
   });
 }
 
+const ACTIVE_KEY = 'songthai.activeFid';
 async function locateFamily() {
   S.phase = 'loading'; render();
   try {
+    if (S.store.mode === 'cloud' && S.user && !S.user.emailVerified) { try { S.user = await S.store.reloadUser(); } catch {} }
     const r = await S.store.findFamily();
-    if (r.status === 'member') return openFamily(r.fid);
-    if (r.status === 'invited') { S.invite = r; S.phase = 'invited'; return render(); }
-    S.phase = 'setup'; render();
+    S.memberOf = r.memberOf;
+    if (r.invite) { S.invite = r.invite; S.phase = 'invited'; return render(); }
+    if (r.memberOf.length) {
+      localStorage.removeItem(INV_KEY);
+      const pref = localStorage.getItem(ACTIVE_KEY);
+      const pick = r.memberOf.find((m) => m.fid === pref) || r.memberOf.find((m) => !m.owner) || r.memberOf[0];
+      return openFamily(pick.fid);
+    }
+    S.phase = S.store.mode === 'cloud' && pendingInvite() && !S.skipInvite ? 'verify' : 'setup'; render();
   } catch (e) { S.phase = 'error'; S.msg = errText(e); render(); }
+}
+
+function switchFamily(fid) {
+  if (S.unsub) { S.unsub(); S.unsub = null; }
+  localStorage.setItem(ACTIVE_KEY, fid);
+  S.family = null; S.entries = []; S.phase = 'loading'; render();
+  openFamily(fid);
 }
 
 function openFamily(fid) {
@@ -89,6 +113,7 @@ function toast(t, bad) {
 }
 
 // ======================= Render =======================
+let lastKey = '', lastModal = null;
 function render() {
   const root = $('#app');
   let html = '';
@@ -96,10 +121,26 @@ function render() {
   else if (S.phase === 'error') html = viewError();
   else if (S.phase === 'auth') html = viewAuth();
   else if (S.phase === 'invited') html = viewInvited();
+  else if (S.phase === 'verify') html = viewVerify();
   else if (S.phase === 'setup') html = viewSetup();
   else html = viewMain();
   const scroll = window.scrollY;
-  root.innerHTML = html + (S.modal ? viewModal() : '') + `<div id="toast" class="toast"></div>`;
+  // Giữ nội dung đang gõ khi dữ liệu đồng bộ làm vẽ lại màn hình
+  const key = S.phase + '|' + S.tab;
+  const keep = [];
+  const sameModal = S.modal && S.modal === lastModal;
+  root.querySelectorAll('[data-form] input, [data-form] textarea, [data-form] select').forEach((el) => {
+    if (!el.name || el.type === 'checkbox' || el.type === 'radio' || el.type === 'file' || el.readOnly) return;
+    const f = el.closest('[data-form]').dataset.form;
+    if (f === 'modal' ? !sameModal : lastKey !== key) return;
+    keep.push([f, el.name, el.value, el === document.activeElement]);
+  });
+  root.innerHTML = html + (S.modal ? viewModal() : '');
+  for (const [f, n, v, focus] of keep) {
+    const el = root.querySelector(`[data-form="${f}"] [name="${n}"]`);
+    if (el) { el.value = v; if (focus) el.focus(); }
+  }
+  lastKey = key; lastModal = S.modal;
   if (S.phase === 'main' && !S.modal) window.scrollTo(0, scroll);
   document.body.classList.toggle('noscroll', !!S.modal);
 }
@@ -114,8 +155,9 @@ function viewError() {
 function viewAuth() {
   return `<div class="page narrow">
   <div class="hero"><div class="logo">👶👶</div><h1>Theo dõi song thai</h1><p class="muted">Dữ liệu dùng chung cho cả gia đình, mở trên máy nào cũng thấy.</p></div>
+  ${pendingInvite() ? `<div class="card info small">Bạn được mời cùng theo dõi. Bấm <b>Tạo tài khoản mới</b> bằng email <b>${esc(pendingInvite())}</b> (đã có tài khoản thì bấm Đăng nhập).</div>` : ''}
   <form class="card" data-form="signin">
-    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Email<input name="email" type="email" autocomplete="username" value="${esc(pendingInvite())}" required></label>
     <label>Mật khẩu<span class="pwbox"><input name="pw" type="password" autocomplete="current-password" minlength="6" required><button type="button" class="eye" data-act="togglePw" aria-label="Hiện mật khẩu">👁</button></span></label>
     <button class="btn" type="submit">Đăng nhập</button>
     <div class="row gap"><button class="btn ghost sm" type="button" data-act="signup">Tạo tài khoản mới</button>
@@ -125,11 +167,33 @@ function viewAuth() {
   </div>`;
 }
 
+function viewVerify() {
+  const u = S.user; const inv = pendingInvite();
+  const verified = u.emailVerified;
+  return `<div class="page narrow"><h1>Tham gia sổ theo dõi</h1>
+  ${inv && inv !== u.email ? `<div class="card alert small">Lời mời gửi cho <b>${esc(inv)}</b>, nhưng bạn đang đăng nhập bằng <b>${esc(u.email)}</b>. Hãy đăng xuất và tạo tài khoản bằng đúng email được mời.</div>` : ''}
+  <div class="card">
+    ${verified ? `<p>Email <b>${esc(u.email)}</b> đã xác minh, nhưng chưa tìm thấy lời mời. Nhờ người mời kiểm tra lại đúng email này trong mục <b>Thêm → Gia đình cùng xem</b>.</p>`
+      : `<p><b>Bước 1.</b> Mở hộp thư <b>${esc(u.email)}</b>, tìm thư xác minh của Firebase (người gửi dạng noreply@...firebaseapp.com). Nếu không thấy, xem mục <b>Spam</b> hoặc <b>Quảng cáo</b>.</p>
+      <p><b>Bước 2.</b> Bấm link trong thư để xác minh email.</p>
+      <p><b>Bước 3.</b> Quay lại đây, bấm nút bên dưới.</p>`}
+    <button class="btn full" data-act="recheck">${verified ? 'Kiểm tra lại lời mời' : 'Tôi đã xác minh, kiểm tra lời mời'}</button>
+    ${verified ? '' : `<button class="btn ghost full" data-act="verify">Gửi lại email xác minh</button>`}
+  </div>
+  <p class="small muted center-text"><button class="link" data-act="notInvited">Tôi không được mời, tạo sổ mới</button> · <button class="link" data-act="signout">Đăng xuất</button></p></div>`;
+}
+
 function viewInvited() {
   const u = S.user;
+  const own = (S.memberOf || []).find((m) => m.owner);
   return `<div class="page narrow"><h1>Bạn được mời</h1>
   <div class="card"><p>Tài khoản <b>${esc(u.email)}</b> được mời vào sổ theo dõi thai kỳ${S.invite.ownerEmail ? ` của <b>${esc(S.invite.ownerEmail)}</b>` : ''}.</p>
-  <button class="btn" data-act="join">Tham gia</button></div>
+  ${own ? `<p class="small">Bạn đang có <b>một sổ riêng</b> đã tạo trước đó. Hai sổ tách biệt, dữ liệu không bị trộn lẫn. Chọn cách xử lý sổ riêng:</p>
+    <button class="btn full" data-act="joinDelete">Tham gia và xoá sổ riêng của tôi</button>
+    <button class="btn ghost full" data-act="join">Tham gia, giữ sổ riêng (chuyển qua lại được ở tab Thêm)</button>`
+    : `<button class="btn full" data-act="join">Tham gia</button>`}
+  </div>
+  ${own ? `<p class="small muted center-text"><button class="link" data-act="declineInvite">Để sau, mở sổ riêng của tôi</button></p>` : ''}
   <button class="btn ghost" data-act="signout">Đăng xuất</button></div>`;
 }
 
@@ -137,7 +201,7 @@ function viewInvited() {
 function viewSetup() {
   const notVerified = S.store.mode === 'cloud' && S.user && !S.user.emailVerified;
   return `<div class="page narrow"><h1>Thiết lập thai kỳ</h1>
-  ${notVerified ? `<div class="card info small">Nếu bạn là <b>người được mời</b>, hãy mở email để xác minh tài khoản, rồi bấm <button class="link" data-act="recheck">Kiểm tra lời mời</button>. Nếu bạn là mẹ, cứ điền tiếp bên dưới.</div>` : ''}
+  ${notVerified ? `<div class="card info small"><b>Bạn là người được mời?</b> Đừng điền phần dưới. Mở hộp thư, bấm link xác minh email (xem cả Spam), rồi bấm <button class="link" data-act="recheck">Tôi đã xác minh, kiểm tra lời mời</button>. <button class="link" data-act="verify">Gửi lại email xác minh</button>.<br>Nếu bạn là mẹ, cứ điền tiếp bên dưới.</div>` : ''}
   <form class="card" data-form="setup">
     <p class="muted small">Song thai 2 bánh nhau, 2 túi ối (DCDA). Có thể sửa mọi thông tin sau.</p>
     <label>Tên gọi mẹ<input name="motherName" placeholder="Ví dụ: Mẹ Giang"></label>
@@ -414,15 +478,17 @@ function familySection() {
   <div class="card">
     <div class="small">Thành viên:</div>
     ${(fam.memberEmails || []).map((e) => `<div class="li small">👤 ${esc(e)}${e === S.user.email ? ' (bạn)' : ''}</div>`).join('')}
-    ${(fam.invites || []).length ? `<div class="small" style="margin-top:8px">Đang mời:</div>${fam.invites.map((e) => `<div class="li small row between"><span>✉️ ${esc(e)}</span><button class="link" data-act="uninvite" data-id="${esc(e)}">huỷ</button></div>`).join('')}` : ''}
+    ${(fam.invites || []).length ? `<div class="small" style="margin-top:8px">Đang mời:</div>${fam.invites.map((e) => `<div class="li small row between"><span>✉️ ${esc(e)}</span><span><button class="link" data-act="shareInvite" data-id="${esc(e)}">gửi tin mời</button> · <button class="link" data-act="uninvite" data-id="${esc(e)}">huỷ</button></span></div>`).join('')}` : ''}
     <form class="row gap" data-form="invite" style="margin-top:8px"><input name="email" type="email" placeholder="Email người muốn mời" required><button class="btn sm" type="submit">Mời</button></form>
-    <p class="small muted">Người được mời mở link app, tạo tài khoản bằng đúng email này, xác minh email, rồi bấm Tham gia.${isOwner ? '' : ''}</p>
+    <p class="small muted">App không tự gửi email mời. Sau khi bấm Mời, hãy gửi tin mời (Zalo, Messenger, tin nhắn) cho người đó. Họ mở link trong tin, tạo tài khoản bằng đúng email được mời, xác minh email, rồi bấm Tham gia.</p>
     ${S.user && !S.user.emailVerified ? `<p class="small warn">Email của bạn chưa xác minh. <button class="link" data-act="verify">Gửi lại email xác minh</button></p>` : ''}
   </div>`;
 }
 function accountSection() {
+  const many = (S.memberOf || []).length > 1;
   return `<h2>Tài khoản</h2>
   <div class="card"><div class="small">Đang đăng nhập: <b>${esc(S.user.email)}</b></div>
+  ${many ? `<div class="small" style="margin-top:8px">Bạn có ${S.memberOf.length} sổ theo dõi:</div>${S.memberOf.map((m) => `<div class="li small row between"><span>${m.owner ? 'Sổ riêng của bạn' : 'Sổ được mời' + (m.ownerEmail ? ' (' + esc(m.ownerEmail) + ')' : '')}</span>${m.fid === S.fid ? '<b>đang mở</b>' : `<button class="link" data-act="switchFam" data-id="${m.fid}">mở sổ này</button>`}</div>`).join('')}` : ''}
   <button class="btn ghost bad full" data-act="signout">Đăng xuất</button></div>`;
 }
 
@@ -564,6 +630,15 @@ const MODALS = {
   },
 };
 
+function openShareInvite(email) {
+  const msg = inviteMessage(email);
+  S.modal = { title: 'Gửi lời mời', ok: 'Xong', html: `<p class="small">Đã thêm <b>${esc(email)}</b> vào danh sách mời. App không tự gửi email, hãy gửi tin dưới đây cho người đó:</p>
+    <textarea readonly rows="7" class="msgbox">${esc(msg)}</textarea>
+    <div class="row gap wrap">${navigator.share ? `<button type="button" class="btn sm" data-act="doShare" data-id="${esc(email)}">Chia sẻ (Zalo, tin nhắn...)</button>` : ''}
+    <button type="button" class="btn sm ghost" data-act="doCopy" data-id="${esc(email)}">Sao chép</button></div>`, onSubmit: () => {} };
+  render();
+}
+
 function urgent(text) {
   const p = P();
   const tel = (n, l) => (n ? `<a class="btn call" href="tel:${esc(String(n).replace(/[^\d+]/g, ''))}">📞 ${l}<small>${esc(n)}</small></a>` : '');
@@ -588,6 +663,20 @@ function icsFor(items) {
   toast('Đã tạo file lịch. Mở file để thêm vào Lịch iPhone.');
 }
 
+function doJoin(deleteOwn) {
+  return act(async () => {
+    await S.store.reloadUser();
+    if (!S.store.user.emailVerified) throw new Error('Email chưa xác minh. Mở email và bấm vào link xác minh trước.');
+    const id = await S.store.joinFamily(S.invite.fid);
+    const own = (S.memberOf || []).find((m) => m.owner);
+    if (deleteOwn && own) await S.store.deleteFamily(own.fid);
+    localStorage.removeItem(INV_KEY);
+    S.invite = null;
+    S.memberOf = deleteOwn ? [{ fid: id, owner: false }] : [...(S.memberOf || []), { fid: id, owner: false }];
+    switchFamily(id);
+  }, 'Đã tham gia');
+}
+
 const ACTIONS = {
   reload: () => location.reload(),
   tab: (el) => { S.tab = el.dataset.id; render(); window.scrollTo(0, 0); },
@@ -608,8 +697,15 @@ const ACTIONS = {
     act(() => S.store.resetPw(email), 'Đã gửi email đặt lại mật khẩu.');
   },
   verify: () => act(() => S.store.resendVerify(), 'Đã gửi email xác minh.'),
-  recheck: () => act(async () => { await S.store.reloadUser(); await locateFamily(); }),
-  join: () => act(async () => { await S.store.reloadUser(); if (!S.store.user.emailVerified) throw new Error('Email chưa xác minh. Mở email và bấm vào link xác minh trước.'); const id = await S.store.joinFamily(S.invite.fid); openFamily(id); }),
+  recheck: () => act(async () => { S.user = await S.store.reloadUser(); if (!S.user.emailVerified) throw new Error('Email chưa được xác minh. Hãy bấm link trong thư xác minh trước (xem cả mục Spam).'); await locateFamily(); }),
+  join: () => doJoin(false),
+  joinDelete: () => { if (confirm('Xoá hẳn sổ riêng và toàn bộ dữ liệu trong đó? Không khôi phục được (trừ khi bạn đã tải file sao lưu).')) doJoin(true); },
+  declineInvite: () => { const own = (S.memberOf || []).find((m) => m.owner); S.invite = null; if (own) switchFamily(own.fid); },
+  switchFam: (el) => switchFamily(el.dataset.id),
+  shareInvite: (el) => openShareInvite(el.dataset.id),
+  doShare: (el) => { navigator.share({ title: 'Theo dõi song thai', text: inviteMessage(el.dataset.id) }).catch(() => {}); },
+  doCopy: async (el) => { try { await navigator.clipboard.writeText(inviteMessage(el.dataset.id)); toast('Đã sao chép tin mời'); } catch { toast('Không sao chép được, hãy chọn và sao chép thủ công.', true); } },
+  notInvited: () => { S.skipInvite = true; localStorage.removeItem(INV_KEY); S.phase = 'setup'; render(); },
   uninvite: (el) => act(() => S.store.removeInvite(el.dataset.id)),
   apptDone: (el) => {
     const id = el.dataset.id; const cur = (S.family.appts || {})[id] || {};
@@ -662,7 +758,7 @@ document.addEventListener('submit', async (ev) => {
   if (kind === 'signin') return act(() => S.store.signIn(d.email, d.pw));
   if (kind === 'invite') {
     if (d.email.trim().toLowerCase() === S.user.email) return toast('Đây là email của bạn.', true);
-    return act(() => S.store.addInvite(d.email), 'Đã mời. Báo người nhà mở link app và tạo tài khoản bằng email này.');
+    return act(async () => { await S.store.addInvite(d.email); openShareInvite(d.email.trim().toLowerCase()); });
   }
   if (kind === 'setup') {
     let e = null;
@@ -679,7 +775,7 @@ document.addEventListener('submit', async (ev) => {
   }
   if (kind === 'modal') {
     const m = S.modal; S.modal = null;
-    await act(() => m.onSubmit(d, fd), m.ok === 'Đã hiểu' ? null : 'Đã lưu');
+    await act(() => m.onSubmit(d, fd), m.ok ? null : 'Đã lưu');
   }
 });
 
