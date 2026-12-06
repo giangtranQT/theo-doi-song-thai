@@ -93,3 +93,4 @@ ul { padding-left: 20px; margin: 6px 0; } li { margin: 3px 0; }
 .toast.show { opacity: 1; transform: translateX(-50%); } .toast.bad { background: var(--bad); }
 [hidden] { display: none !important; }
 .badge.t-test { background: #f0e9fb; color: #7a4fc4; } .badge.opt { background: #f1eef1; color: var(--muted); }
+.info-box { background: #eef5fb; padding: 6px 8px; border-radius: 8px; } .appt.skipped { opacity: 0.6; }

@@ -1,0 +1,13 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const p = await (await b.newContext({ viewport:{width:414,height:896}, deviceScaleFactor:2 })).newPage();
+const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('dialog',d=>d.accept());
+await p.goto('http://localhost:8765/'); await p.waitForSelector('[data-form=setup]');
+await p.selectOption('[name=method]','edd'); await p.fill('[name=edd]','2027-05-01'); await p.click('[data-form=setup] button[type=submit]');
+await p.waitForSelector('.ga'); await p.click('[data-act=tab][data-id=sched]');
+await p.click('[data-act=toggle][data-id=nipt]'); await p.click('[data-act=apptDone][data-id=nipt]'); await p.waitForTimeout(200);
+await p.click('[data-act=toggle][data-id=triple]'); await p.waitForTimeout(100);
+await p.locator('.appt:has([data-id=triple])').screenshot({path:'/tmp/skip1.png'});
+await p.click('[data-act=apptSkip][data-id=triple]'); await p.waitForTimeout(200);
+console.log(await p.locator('.appt:has([data-id=triple]) .chip').first().innerText(), errs);
+await b.close();

@@ -16,6 +16,7 @@ export const SOURCES = {
   nhsMove: { name: "NHS – Your baby's movements", url: 'https://www.nhs.uk/pregnancy/keeping-well/your-babys-movements/' },
   byt1470: { name: 'Bộ Y tế – QĐ 1470/QĐ-BYT (2024): Hướng dẫn quốc gia sàng lọc và quản lý đái tháo đường thai kỳ', url: 'https://tamanhhospital.vn/wp-content/uploads/2026/09/huong-dan-quoc-gia-ve-sang-loc-va-quan-ly-dai-thao-duong-thai-ky.pdf' },
   byt1807: { name: 'Bộ Y tế – QĐ 1807/QĐ-BYT (2020): Sàng lọc, chẩn đoán trước sinh và sơ sinh', url: 'https://phongdanso.dongnai.gov.vn/wp-content/uploads/2024/04/QD-1807_BYT_Huong-dan-chuyen-mon-ky-thuat-trong-sang-loc-chan-doan-dieu-tri-truoc-sinh-va-so-sinh.pdf' },
+  acog226: { name: 'ACOG Practice Bulletin 226 (2020) – Screening for fetal chromosomal abnormalities', url: 'https://pubmed.ncbi.nlm.nih.gov/32804883/' },
   mayo: { name: 'Mayo Clinic – Twin pregnancy', url: 'https://www.mayoclinic.org/healthy-lifestyle/pregnancy-week-by-week/in-depth/twins/art-20048161' },
 };
 
@@ -112,13 +113,22 @@ function mkItem(it, eddISO, today) {
   const sortDate = it.date || winFrom || '9999-12-31';
   let status = 'upcoming';
   if (it.done) status = 'done';
+  else if (it.skipped) status = 'skipped';
   else if (it.date && it.date < today) status = 'missed';
   else if (!it.date && winTo && winTo < today) status = 'past';
   else if (!it.date && winFrom && winFrom <= today) status = winTo ? 'now' : 'open';
   return { ...it, winFrom, winTo, sortDate, status };
 }
+// Gợi ý bỏ qua: đã làm NIPT thì double/triple test (cùng mục đích sàng lọc lệch bội) có thể bỏ qua — hỏi bác sĩ
+export const SKIP_IF_NIPT = {
+  screen1: 'Đã làm NIPT. Mỗi mẹ nên chọn một cách sàng lọc, không cần làm thêm xét nghiệm máu sàng lọc khác (ACOG 226). Có thể bỏ qua double test, nhưng hãy hỏi bác sĩ. Vẫn giữ buổi siêu âm 11–14 tuần.',
+  triple: 'Đã làm NIPT. Mỗi mẹ nên chọn một cách sàng lọc (ACOG 226). Có thể bỏ qua triple test, nhưng hãy hỏi bác sĩ. Dị tật ống thần kinh vẫn được kiểm tra bằng siêu âm hình thái tuần 20.',
+};
+export function skipHint(id, appts = {}) {
+  return appts.nipt && appts.nipt.done && SKIP_IF_NIPT[id] ? SKIP_IF_NIPT[id] : null;
+}
 export function nextAppointment(list, today = todayISO()) {
-  return list.find((x) => x.type !== 'med' && !x.done && (x.date ? x.date >= today : x.winTo && x.winTo >= today)) || null;
+  return list.find((x) => x.type !== 'med' && !x.done && !x.skipped && !(x.optional && !x.date) && (x.date ? x.date >= today : x.winTo && x.winTo >= today)) || null;
 }
 
 // ---------- Siêu âm hai bé ----------

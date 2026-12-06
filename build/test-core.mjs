@@ -17,3 +17,9 @@ const ics = C.buildICS([{uid:'a',date:'2026-05-25',time:'08:30',title:'Siêu âm
 console.log(ics);
 const o={a:{b:1}}; C.applyPaths(o,{'a.c':2,'a.b':undefined,'x.y':3}); assert.deepEqual(o,{a:{c:2},x:{y:3}});
 console.log('OK');
+{
+  const appts = { nipt: { done: true }, screen1: { skipped: true } };
+  const s2 = C.buildSchedule('2027-05-01', appts, '2026-12-06');
+  console.log(s2.filter(x=>['nipt','screen1','triple'].includes(x.id)).map(x=>x.id+' '+x.status).join(', '));
+  console.log(!!C.skipHint('triple', appts), C.skipHint('scan20', appts));
+}

@@ -2,7 +2,7 @@ import * as C from './core.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
@@ -230,7 +230,7 @@ function windowText(it) {
   const wk = wf.weeks === wt.weeks ? `Tuần ${wf.weeks}` : `Tuần ${C.gaShort(it.fromDay)} – ${C.gaShort(it.toDay)}`;
   return `${wk} · dự kiến ${C.fmtVN(it.winFrom)}${it.winTo !== it.winFrom ? ' – ' + C.fmtVN(it.winTo) : ''}`;
 }
-const STATUS = { done: ['Đã xong', 'ok'], missed: ['Quá hẹn', 'bad'], past: ['Đã qua', 'muted'], now: ['Đến lúc', 'hot'], upcoming: ['Sắp tới', 'muted'], open: ['Có thể làm', 'muted'] };
+const STATUS = { done: ['Đã xong', 'ok'], missed: ['Quá hẹn', 'bad'], past: ['Đã qua', 'muted'], now: ['Đến lúc', 'hot'], upcoming: ['Sắp tới', 'muted'], skipped: ['Bỏ qua', 'muted'], open: ['Có thể làm', 'muted'] };
 
 function apptCard(it, compact) {
   const [st, cls] = STATUS[it.status];
@@ -243,11 +243,13 @@ function apptCard(it, compact) {
     ${open ? `
       ${it.detail ? `<p class="small">${esc(it.detail)}</p>` : ''}
       ${it.note ? `<p class="small note">📝 ${esc(it.note)}</p>` : ''}
+      ${!it.done && !it.skipped && C.skipHint(it.id, S.family.appts) ? `<p class="small info-box">💡 ${esc(C.skipHint(it.id, S.family.appts))} <a href="${C.SOURCES.acog226.url}" target="_blank" rel="noopener">Nguồn</a></p>` : ''}
       ${(it.src || []).length ? `<p class="small muted">Nguồn: ${it.src.map((k) => `<a href="${C.SOURCES[k].url}" target="_blank" rel="noopener">${esc(C.SOURCES[k].name)}</a>`).join(', ')}</p>` : ''}
       ${it.type === 'med' ? '' : `<div class="row gap wrap">
         <button class="btn sm" data-act="apptEdit" data-id="${it.id}">${it.date ? 'Sửa lịch hẹn' : 'Đặt ngày giờ'}</button>
         ${it.date ? `<button class="btn sm ghost" data-act="ics" data-id="${it.id}">Thêm vào Lịch iPhone</button>` : ''}
-        <button class="btn sm ghost" data-act="apptDone" data-id="${it.id}">${it.done ? 'Bỏ đánh dấu' : '✓ Đã khám'}</button>
+        ${it.skipped ? '' : `<button class="btn sm ghost" data-act="apptDone" data-id="${it.id}">${it.done ? 'Bỏ đánh dấu' : it.type === 'test' ? '✓ Đã làm' : '✓ Đã khám'}</button>`}
+        ${it.optional && !it.done ? `<button class="btn sm ghost" data-act="apptSkip" data-id="${it.id}">${it.skipped ? 'Không bỏ qua nữa' : 'Bỏ qua'}</button>` : ''}
       </div>`}` : ''}
   </div>`;
 }
@@ -593,7 +595,11 @@ const ACTIONS = {
   recheck: () => act(async () => { await S.store.reloadUser(); await locateFamily(); }),
   join: () => act(async () => { await S.store.reloadUser(); if (!S.store.user.emailVerified) throw new Error('Email chưa xác minh. Mở email và bấm vào link xác minh trước.'); const id = await S.store.joinFamily(S.invite.fid); openFamily(id); }),
   uninvite: (el) => act(() => S.store.removeInvite(el.dataset.id)),
-  apptDone: (el) => { const cur = (S.family.appts || {})[el.dataset.id] || {}; act(() => S.store.updateFamily({ ['appts.' + el.dataset.id]: { ...cur, done: !cur.done } })); },
+  apptDone: (el) => {
+    const id = el.dataset.id; const cur = (S.family.appts || {})[id] || {};
+    act(() => S.store.updateFamily({ ['appts.' + id]: { ...cur, done: !cur.done } }), id === 'nipt' && !cur.done ? 'Đã làm NIPT: double test và triple test có thể bỏ qua, hãy hỏi bác sĩ.' : null);
+  },
+  apptSkip: (el) => { const cur = (S.family.appts || {})[el.dataset.id] || {}; act(() => S.store.updateFamily({ ['appts.' + el.dataset.id]: { ...cur, skipped: !cur.skipped } })); },
   apptUnhide: (el) => act(() => S.store.updateFamily({ ['appts.' + el.dataset.id + '.hidden']: undefined })),
   ics: (el) => { const it = schedule().find((x) => x.id === el.dataset.id); if (it) icsFor([it]); },
   icsAll: () => icsFor(schedule().filter((x) => x.date && !x.done && x.date >= today())),
