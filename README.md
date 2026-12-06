@@ -1,0 +1,13 @@
+# Theo dõi song thai (web)
+
+Web theo dõi thai kỳ cho song thai 2 bánh nhau (DCDA). Giao diện tĩnh trên GitHub Pages, dữ liệu dùng chung qua Firebase (Firestore + Authentication email).
+
+- `docs/` — toàn bộ trang web (đưa lên GitHub Pages)
+  - `core.js` lõi tính toán (tuổi thai, lịch khám, chênh lệch cân nặng, huyết áp, file .ics)
+  - `store.js` lưu trữ: chế độ trên máy (localStorage) hoặc Firebase
+  - `firebase-config.js` dán cấu hình web Firebase vào đây; để `null` là chế độ trên máy
+  - `firestore.rules` quy tắc bảo mật, dán vào Firebase Console → Firestore → Rules
+  - `vendor/firebase.js` Firebase JS SDK 13.4.0 đóng gói sẵn (esbuild)
+- `build/` — test (`node build/test-core.mjs`), test giao diện (`node build/e2e.mjs`), tạo icon, đóng gói Firebase
+
+Nguồn y khoa ghi trong `core.js` (SOURCES). App không thay thế bác sĩ.
