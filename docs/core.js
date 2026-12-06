@@ -83,13 +83,23 @@ export const DCDA_SCHEDULE = [
   { id: 'scan32', type: 'scan', fromDay: 32 * 7, toDay: 32 * 7 + 6, title: 'Siêu âm tuần 32',
     detail: 'Siêu âm tăng trưởng từng bé.', src: ['ng137'] },
   { id: 'visit34', type: 'visit', fromDay: 34 * 7, toDay: 34 * 7 + 6, title: 'Khám tuần 34, bàn kế hoạch sinh',
-    detail: 'Lần khám không siêu âm. Bàn thời điểm và cách sinh với bác sĩ.', src: ['ng137'] },
+    detail: 'Lần khám không siêu âm. Bàn thời điểm và cách sinh (sinh thường hay sinh mổ) với bác sĩ. Xem mục Kế hoạch sinh ở tab Thêm.', src: ['ng137'] },
   { id: 'scan36', type: 'scan', fromDay: 36 * 7, toDay: 36 * 7 + 6, title: 'Siêu âm tuần 36',
     detail: 'Siêu âm tăng trưởng từng bé.', src: ['ng137'] },
   { id: 'birth37', type: 'birth', fromDay: 37 * 7, toDay: 37 * 7, title: 'Sinh chủ động (37 tuần)',
-    detail: 'NICE khuyến nghị sinh chủ động ở tuần 37+0 với song thai 2 bánh nhau không biến chứng; sau 37+6 nguy cơ thai chết lưu tăng. Thời điểm thực tế do bác sĩ quyết định.', src: ['ng137', 'nhsTwins'] },
+    detail: 'NICE khuyến nghị sinh chủ động ở tuần 37+0 với song thai 2 bánh nhau không biến chứng; sau 37+6 nguy cơ thai chết lưu tăng. Sinh chủ động có thể là khởi phát chuyển dạ để sinh thường hoặc mổ lấy thai, do bác sĩ quyết định.', src: ['ng137', 'nhsTwins'] },
+  { id: 'edd40', type: 'birth', fromDay: 40 * 7, toDay: 40 * 7, title: 'Ngày dự sinh (40 tuần)',
+    detail: 'Mốc tham khảo theo cách tính 40 tuần. Với song thai 2 bánh nhau, NICE khuyến nghị sinh chủ động ở 37 tuần và lưu ý để thai quá 37+6 làm tăng nguy cơ thai chết lưu, nên thường không chờ đến mốc này. Khoảng 6/10 ca song thai sinh trước 37 tuần.', src: ['ng137', 'nhsTwins'] },
 ];
 
+// Kế hoạch sinh (NICE NG137 mục 1.10)
+export const BIRTH_PLANS = { undecided: 'Chưa quyết định', vaginal: 'Sinh thường', cesarean: 'Sinh mổ' };
+export const BIRTH_FACTS = [
+  'Với song thai không biến chứng, sinh thường và mổ lấy thai đều an toàn cho mẹ và bé nếu: thai đã qua 32 tuần, không có chống chỉ định chuyển dạ, bé thứ nhất nằm ngôi đầu, và hai bé không chênh lệch cân nặng nhiều (NICE 1.10.1).',
+  'Hơn 1/3 mẹ dự định sinh thường cuối cùng phải mổ. Một số ít mẹ sinh thường bé thứ nhất rồi phải mổ cấp cứu để sinh bé thứ hai (NICE 1.10.2).',
+  'Nếu bé thứ nhất không nằm ngôi đầu lúc sinh, bác sĩ sẽ đề nghị mổ lấy thai (NICE 1.10.3).',
+  'Cách sinh cuối cùng do bác sĩ quyết định theo tình trạng thực tế, nên app giữ sẵn chuẩn bị cho cả hai cách.',
+];
 export const TYPE_LABEL = { scan: 'Siêu âm', visit: 'Khám', test: 'Xét nghiệm', med: 'Thuốc', birth: 'Sinh', other: 'Khác' };
 
 // Gộp lịch mặc định với phần người dùng sửa/thêm (appts map), trả danh sách đã sắp xếp
@@ -201,6 +211,8 @@ export const CHECKLIST = [
   { group: 'Túi đi sinh của mẹ', items: ['Giấy tờ: CCCD, thẻ BHYT, sổ khám thai, kết quả xét nghiệm', 'Quần áo sau sinh, áo cho con bú', 'Băng vệ sinh sau sinh, quần lót giấy', 'Đồ vệ sinh cá nhân', 'Sạc điện thoại, dây sạc dài'] },
   { group: 'Túi đi sinh cho 2 bé', items: ['Quần áo sơ sinh (mỗi bé vài bộ)', 'Mũ, bao tay, bao chân x2', 'Khăn quấn x2 trở lên', 'Tã sơ sinh', 'Khăn sữa, khăn ướt'] },
   { group: 'Ở nhà', items: ['2 nôi hoặc 1 nôi đủ rộng theo hướng dẫn nhà sản xuất', 'Ghế ô tô cho 2 bé (nếu đi ô tô)', 'Xe đẩy đôi', 'Bình sữa, máy hút sữa (nếu cần)', 'Gối cho con bú đôi'] },
+  { group: 'Nếu sinh thường', plan: 'vaginal', items: ['Hỏi bác sĩ dấu hiệu chuyển dạ nào cần vào viện ngay', 'Hỏi về các cách giảm đau khi sinh', 'Lên kế hoạch ai đưa mẹ đi viện, đi đường nào, kể cả ban đêm', 'Hỏi bác sĩ trường hợp phải mổ cấp cứu khi đang sinh'] },
+  { group: 'Nếu sinh mổ', plan: 'cesarean', items: ['Hỏi bác sĩ cần nhịn ăn uống bao lâu trước mổ', 'Hỏi về cách giảm đau sau mổ', 'Quần lót cạp cao, quần áo rộng không cọ vết mổ', 'Có người hỗ trợ bế và chăm 2 bé mấy ngày đầu'] },
   { group: 'Giấy tờ, kế hoạch', items: ['Chọn bệnh viện có khoa sơ sinh', 'Lưu số điện thoại bác sĩ, bệnh viện vào app', 'Kế hoạch ai đưa mẹ đi viện', 'Thủ tục chế độ thai sản'] },
 ];
 export function checklistId(group, item) {

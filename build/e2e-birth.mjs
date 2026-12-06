@@ -1,0 +1,12 @@
+import { chromium } from 'playwright';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const p = await (await b.newContext({ viewport:{width:414,height:896}, deviceScaleFactor:2 })).newPage();
+const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+await p.goto('http://localhost:8765/'); await p.waitForSelector('[data-form=setup]');
+await p.selectOption('[name=method]','edd'); await p.fill('[name=edd]','2027-05-01'); await p.click('[data-form=setup] button[type=submit]');
+await p.waitForSelector('.ga'); await p.locator('.card.big').screenshot({path:'/tmp/b1.png'});
+await p.click('[data-act=tab][data-id=more]'); await p.click('[data-act=birthPlan][data-id=cesarean]'); await p.waitForTimeout(200);
+await p.locator('h2:has-text("Kế hoạch sinh") + .card').screenshot({path:'/tmp/b2.png'});
+await p.click('[data-act=tab][data-id=sched]'); await p.waitForTimeout(100);
+console.log(await p.locator('.appt').last().innerText(), errs);
+await b.close();

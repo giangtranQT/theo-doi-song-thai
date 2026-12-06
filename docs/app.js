@@ -2,7 +2,7 @@ import * as C from './core.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
@@ -196,8 +196,9 @@ function tabToday() {
     <div class="ga">${g >= 0 ? `${C.gaParts(g).weeks}<small> tuần </small>${C.gaParts(g).days}<small> ngày</small>` : 'Chưa bắt đầu'}</div>
     <div class="muted">Tam cá nguyệt ${C.trimester(Math.max(g, 0))} · ${esc(nameA())} & ${esc(nameB())}</div>
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <div class="row between small"><span>Mốc sinh chủ động 37 tuần: <b>${C.fmtVN(pb)}</b></span><span>${toPlanned > 0 ? `còn ${toPlanned} ngày` : toPlanned === 0 ? 'hôm nay' : 'đã qua'}</span></div>
-    <div class="muted small">Ngày dự sinh 40 tuần: ${C.fmtVN(edd())}. Thời điểm sinh thực tế do bác sĩ quyết định.</div>
+    <div class="row between small"><span>Sinh chủ động 37 tuần: <b>${C.fmtVN(pb)}</b></span><span>${left(toPlanned)}</span></div>
+    <div class="row between small"><span>Ngày dự sinh 40 tuần: <b>${C.fmtVN(edd())}</b></span><span>${left(C.diffDays(edd(), t))}</span></div>
+    <div class="muted small">Kế hoạch sinh: <b>${esc(C.BIRTH_PLANS[P().birthPlan || 'undecided'])}</b>. Thời điểm và cách sinh do bác sĩ quyết định.</div>
   </div>
 
   <h2>Lịch sắp tới</h2>
@@ -218,6 +219,7 @@ function tabToday() {
   ${disclaimer()}`;
 }
 
+const left = (n) => (n > 0 ? `còn ${n} ngày` : n === 0 ? 'hôm nay' : 'đã qua');
 function disclaimer() {
   return `<p class="disclaimer">App giúp ghi chép và nhắc lịch, không thay thế bác sĩ. Lịch mặc định theo NICE NG137 (Anh) và hướng dẫn của Bộ Y tế; hãy sửa theo lịch bác sĩ của bạn.</p>`;
 }
@@ -375,10 +377,18 @@ function tabMore() {
     <p class="small muted">Nguồn: <a href="${C.SOURCES.nhsPre.url}" target="_blank" rel="noopener">NHS tiền sản giật</a>, <a href="${C.SOURCES.nhsPrem.url}" target="_blank" rel="noopener">NHS sinh non</a>, <a href="${C.SOURCES.nhsMove.url}" target="_blank" rel="noopener">NHS cử động thai</a>.</p>
   </div>
 
+  <h2>Kế hoạch sinh</h2>
+  <div class="card">
+    <div class="seg">${Object.entries(C.BIRTH_PLANS).map(([k, v]) => `<button class="${(p.birthPlan || 'undecided') === k ? 'on' : ''}" data-act="birthPlan" data-id="${k}">${v}</button>`).join('')}</div>
+    <ul class="small">${C.BIRTH_FACTS.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+    <p class="small muted">Nguồn: <a href="${C.SOURCES.ng137.url}" target="_blank" rel="noopener">NICE NG137</a> mục 1.10. Checklist bên dưới giữ cả hai cách sinh.</p>
+  </div>
+
   <h2>Chuẩn bị cho 2 bé</h2>
   ${C.CHECKLIST.map((g) => {
     const done = g.items.filter((i) => cl[C.checklistId(g.group, i)]).length;
-    return `<details class="card"><summary><b>${esc(g.group)}</b> <span class="muted small">${done}/${g.items.length}</span></summary>
+    const mine = g.plan && g.plan === p.birthPlan;
+    return `<details class="card"><summary><b>${esc(g.group)}${mine ? ' ⭐' : ''}</b> <span class="muted small">${done}/${g.items.length}</span></summary>
     ${g.items.map((i) => { const id = C.checklistId(g.group, i); return `<label class="check"><input type="checkbox" data-change="cl" data-id="${id}" ${cl[id] ? 'checked' : ''}><span>${esc(i)}</span></label>`; }).join('')}</details>`;
   }).join('')}
 
@@ -600,6 +610,7 @@ const ACTIONS = {
     act(() => S.store.updateFamily({ ['appts.' + id]: { ...cur, done: !cur.done } }), id === 'nipt' && !cur.done ? 'Đã làm NIPT: double test và triple test có thể bỏ qua, hãy hỏi bác sĩ.' : null);
   },
   apptSkip: (el) => { const cur = (S.family.appts || {})[el.dataset.id] || {}; act(() => S.store.updateFamily({ ['appts.' + el.dataset.id]: { ...cur, skipped: !cur.skipped } })); },
+  birthPlan: (el) => act(() => S.store.updateFamily({ 'profile.birthPlan': el.dataset.id }), 'Đã lưu kế hoạch sinh'),
   apptUnhide: (el) => act(() => S.store.updateFamily({ ['appts.' + el.dataset.id + '.hidden']: undefined })),
   ics: (el) => { const it = schedule().find((x) => x.id === el.dataset.id); if (it) icsFor([it]); },
   icsAll: () => icsFor(schedule().filter((x) => x.date && !x.done && x.date >= today())),
