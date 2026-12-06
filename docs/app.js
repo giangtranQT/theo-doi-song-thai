@@ -2,7 +2,7 @@ import * as C from './core.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
@@ -219,24 +219,25 @@ function tabToday() {
 }
 
 function disclaimer() {
-  return `<p class="disclaimer">App giúp ghi chép và nhắc lịch, không thay thế bác sĩ. Lịch mặc định theo NICE NG137 (Anh); hãy sửa theo lịch bác sĩ của bạn.</p>`;
+  return `<p class="disclaimer">App giúp ghi chép và nhắc lịch, không thay thế bác sĩ. Lịch mặc định theo NICE NG137 (Anh) và hướng dẫn của Bộ Y tế; hãy sửa theo lịch bác sĩ của bạn.</p>`;
 }
 
 function windowText(it) {
   if (it.date) return `${C.fmtVNLong(it.date)}${it.time ? ' lúc ' + esc(it.time) : ''}`;
   if (it.fromDay == null || !it.winFrom) return 'Chưa đặt ngày';
+  if (it.toDay == null) return `Từ tuần ${C.gaParts(it.fromDay).weeks} · từ ${C.fmtVN(it.winFrom)}`;
   const wf = C.gaParts(it.fromDay), wt = C.gaParts(it.toDay);
   const wk = wf.weeks === wt.weeks ? `Tuần ${wf.weeks}` : `Tuần ${C.gaShort(it.fromDay)} – ${C.gaShort(it.toDay)}`;
   return `${wk} · dự kiến ${C.fmtVN(it.winFrom)}${it.winTo !== it.winFrom ? ' – ' + C.fmtVN(it.winTo) : ''}`;
 }
-const STATUS = { done: ['Đã xong', 'ok'], missed: ['Quá hẹn', 'bad'], past: ['Đã qua', 'muted'], now: ['Đến lúc', 'hot'], upcoming: ['Sắp tới', 'muted'] };
+const STATUS = { done: ['Đã xong', 'ok'], missed: ['Quá hẹn', 'bad'], past: ['Đã qua', 'muted'], now: ['Đến lúc', 'hot'], upcoming: ['Sắp tới', 'muted'], open: ['Có thể làm', 'muted'] };
 
 function apptCard(it, compact) {
   const [st, cls] = STATUS[it.status];
   const open = compact || S.open[it.id];
   return `<div class="card appt ${it.status}">
     <div class="row between" data-act="toggle" data-id="${it.id}">
-      <div><span class="badge t-${it.type}">${C.TYPE_LABEL[it.type] || 'Khác'}</span> <b>${esc(it.title)}</b>
+      <div><span class="badge t-${it.type}">${C.TYPE_LABEL[it.type] || 'Khác'}</span>${it.optional ? ' <span class="badge opt">Tùy chọn</span>' : ''} <b>${esc(it.title)}</b>
       <div class="small muted">${windowText(it)}${it.place ? ' · ' + esc(it.place) : ''}</div></div>
       <span class="chip ${cls}">${st}</span></div>
     ${open ? `
@@ -517,7 +518,7 @@ const MODALS = {
     openModal({ title: it.title || 'Lịch hẹn', delLabel: it.builtin ? 'Ẩn mục này' : 'Xoá',
       onDelete: () => (it.builtin ? S.store.updateFamily({ ['appts.' + id + '.hidden']: true }) : S.store.updateFamily({ ['appts.' + id]: undefined })),
       html: (it.builtin ? '' : inp('title', 'Tên lịch', it.title, 'text', 'required') + `<label>Loại<select name="type">${['visit', 'scan', 'test', 'other'].map((t) => `<option value="${t}" ${it.type === t ? 'selected' : ''}>${C.TYPE_LABEL[t]}</option>`).join('')}</select></label>`) +
-        (it.winFrom && it.builtin ? `<p class="small muted">Khoảng nên khám: ${C.fmtVN(it.winFrom)} – ${C.fmtVN(it.winTo)}</p>` : '') +
+        (it.winFrom && it.builtin ? `<p class="small muted">Khoảng nên khám: ${C.fmtVN(it.winFrom)}${it.winTo ? ' – ' + C.fmtVN(it.winTo) : ' trở đi'}</p>` : '') +
         `<div class="grid2">${inp('date', 'Ngày hẹn', it.date || '', 'date', it.builtin ? '' : 'required')}${inp('time', 'Giờ', it.time || '', 'time')}</div>` +
         inp('place', 'Nơi khám', it.place || P().hospital || '') + `<label>Ghi chú, câu hỏi cho bác sĩ<textarea name="note" rows="3">${esc(it.note || '')}</textarea></label>`,
       onSubmit: (d) => {

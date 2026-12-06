@@ -14,6 +14,8 @@ export const SOURCES = {
   nhsPre: { name: 'NHS – Pre-eclampsia', url: 'https://www.nhs.uk/conditions/pre-eclampsia/' },
   nhsPrem: { name: 'NHS – Premature labour and birth', url: 'https://www.nhs.uk/pregnancy/labour-and-birth/signs-of-labour/premature-labour-and-birth/' },
   nhsMove: { name: "NHS – Your baby's movements", url: 'https://www.nhs.uk/pregnancy/keeping-well/your-babys-movements/' },
+  byt1470: { name: 'Bộ Y tế – QĐ 1470/QĐ-BYT (2024): Hướng dẫn quốc gia sàng lọc và quản lý đái tháo đường thai kỳ', url: 'https://tamanhhospital.vn/wp-content/uploads/2026/09/huong-dan-quoc-gia-ve-sang-loc-va-quan-ly-dai-thao-duong-thai-ky.pdf' },
+  byt1807: { name: 'Bộ Y tế – QĐ 1807/QĐ-BYT (2020): Sàng lọc, chẩn đoán trước sinh và sơ sinh', url: 'https://phongdanso.dongnai.gov.vn/wp-content/uploads/2024/04/QD-1807_BYT_Huong-dan-chuyen-mon-ky-thuat-trong-sang-loc-chan-doan-dieu-tri-truoc-sinh-va-so-sinh.pdf' },
   mayo: { name: 'Mayo Clinic – Twin pregnancy', url: 'https://www.mayoclinic.org/healthy-lifestyle/pregnancy-week-by-week/in-depth/twins/art-20048161' },
 };
 
@@ -56,17 +58,25 @@ export const DCDA_SCHEDULE = [
   { id: 'folic', type: 'med', fromDay: 0, toDay: 12 * 7, title: 'Uống axit folic',
     detail: '400 microgam mỗi ngày, từ trước khi có thai đến hết tuần 12. Người có nguy cơ cao được bác sĩ cho liều 5 mg.', src: ['nhsVit'] },
   { id: 'booking', type: 'visit', fromDay: 8 * 7, toDay: 12 * 7, title: 'Khám thai lần đầu',
-    detail: 'Đo huyết áp, thử nước tiểu, xét nghiệm máu (nhóm máu...), tư vấn các xét nghiệm sàng lọc.', src: ['nhsAppts'] },
+    detail: 'Đo huyết áp, thử nước tiểu, xét nghiệm máu (nhóm máu...), tư vấn các xét nghiệm sàng lọc. Bác sĩ đánh giá nguy cơ tiểu đường thai kỳ; mẹ thuộc nhóm nguy cơ cao được xét nghiệm đường huyết lúc đói ngay.', src: ['nhsAppts', 'byt1470'] },
+  { id: 'nipt', type: 'test', optional: true, fromDay: 10 * 7, toDay: null, title: 'NIPT (xét nghiệm ADN thai trong máu mẹ)',
+    detail: 'Tùy chọn, theo tư vấn của bác sĩ. Bộ Y tế hướng dẫn làm khi thai trên 10 tuần. Văn bản không nói riêng về song thai, hãy hỏi bác sĩ về độ chính xác khi mang 2 bé.', src: ['byt1807'] },
+  { id: 'screen1', type: 'test', optional: true, fromDay: 11 * 7, toDay: 13 * 7 + 6, title: 'Sàng lọc quý 1 (double test + độ mờ da gáy)',
+    detail: 'Xét nghiệm máu PAPP-A, free β-hCG kết hợp đo khoảng sáng sau gáy, từ tuần 11 đến 13 tuần 6 ngày. Thường làm cùng buổi siêu âm 11–14 tuần.', src: ['byt1807', 'ng137'] },
   { id: 'scan11', type: 'scan', fromDay: 11 * 7 + 2, toDay: 14 * 7 + 1, title: 'Siêu âm 11–14 tuần',
     detail: 'Tính tuổi thai, xác định loại bánh nhau (2 bánh nhau, 2 túi ối). Có thể sàng lọc Down, Edwards, Patau (độ mờ da gáy), tùy mẹ chọn.', src: ['ng137', 'nhsTwins'] },
   { id: 'visit16', type: 'visit', fromDay: 16 * 7, toDay: 16 * 7 + 6, title: 'Khám thai tuần 16',
     detail: 'Lần khám không siêu âm theo lịch NICE cho song thai 2 bánh nhau.', src: ['ng137'] },
   { id: 'cervix', type: 'scan', fromDay: 16 * 7, toDay: 20 * 7 + 6, title: 'Đo chiều dài cổ tử cung',
     detail: 'Một lần trong khoảng tuần 16–20. Nếu cổ tử cung ≤ 25 mm, bác sĩ có thể cho progesterone đến tuần 34.', src: ['ng137', 'nhsTwins'] },
+  { id: 'triple', type: 'test', optional: true, fromDay: 15 * 7, toDay: 22 * 7, title: 'Triple test (sàng lọc quý 2)',
+    detail: 'Theo chỉ định của bác sĩ. Bộ Y tế hướng dẫn làm từ tuần 15 đến 22, tốt nhất tuần 16–18.', src: ['byt1807'] },
   { id: 'scan20', type: 'scan', fromDay: 20 * 7, toDay: 20 * 7 + 6, title: 'Siêu âm hình thái tuần 20',
     detail: 'Kiểm tra cấu trúc, dị tật của từng bé.', src: ['ng137', 'nhsTwins'] },
   { id: 'scan24', type: 'scan', fromDay: 24 * 7, toDay: 24 * 7 + 6, title: 'Siêu âm tuần 24',
     detail: 'Bắt đầu đo tăng trưởng từng bé ở mỗi lần siêu âm, các lần cách nhau không quá 4 tuần.', src: ['ng137'] },
+  { id: 'ogtt', type: 'test', fromDay: 24 * 7, toDay: 28 * 7, title: 'Xét nghiệm tiểu đường thai kỳ (nghiệm pháp 75 g glucose)',
+    detail: 'Bộ Y tế: tầm soát cho mọi thai phụ từ tuần 24 đến 28. Nhịn ăn, lấy máu lúc đói, uống 75 g glucose, lấy máu sau 1 giờ và 2 giờ. Chẩn đoán tiểu đường thai kỳ khi có từ 1 giá trị đạt ngưỡng: lúc đói ≥ 5,1 mmol/L (92 mg/dL), 1 giờ ≥ 10,0 mmol/L (180 mg/dL), 2 giờ ≥ 8,5 mmol/L (153 mg/dL). Lịch NICE NG137 cho song thai không ghi mốc này; app theo hướng dẫn Bộ Y tế.', src: ['byt1470'] },
   { id: 'scan28', type: 'scan', fromDay: 28 * 7, toDay: 28 * 7 + 6, title: 'Siêu âm + xét nghiệm máu tuần 28',
     detail: 'Siêu âm tăng trưởng. Xét nghiệm máu kiểm tra sắt và nhóm máu.', src: ['ng137', 'nhsAppts'] },
   { id: 'scan32', type: 'scan', fromDay: 32 * 7, toDay: 32 * 7 + 6, title: 'Siêu âm tuần 32',
@@ -98,13 +108,13 @@ export function buildSchedule(eddISO, appts = {}, today = todayISO()) {
 }
 function mkItem(it, eddISO, today) {
   const winFrom = eddISO && it.fromDay != null ? dateForGa(eddISO, it.fromDay) : null;
-  const winTo = eddISO && it.toDay != null ? dateForGa(eddISO, it.toDay) : null;
+  const winTo = eddISO && it.toDay != null ? dateForGa(eddISO, it.toDay) : null; // null = không có hạn cuối
   const sortDate = it.date || winFrom || '9999-12-31';
   let status = 'upcoming';
   if (it.done) status = 'done';
   else if (it.date && it.date < today) status = 'missed';
   else if (!it.date && winTo && winTo < today) status = 'past';
-  else if (!it.date && winFrom && winFrom <= today) status = 'now';
+  else if (!it.date && winFrom && winFrom <= today) status = winTo ? 'now' : 'open';
   return { ...it, winFrom, winTo, sortDate, status };
 }
 export function nextAppointment(list, today = todayISO()) {

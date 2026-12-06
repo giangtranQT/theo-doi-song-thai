@@ -92,3 +92,4 @@ ul { padding-left: 20px; margin: 6px 0; } li { margin: 3px 0; }
 .toast { position: fixed; left: 50%; bottom: calc(80px + var(--safe-b)); transform: translateX(-50%) translateY(20px); background: #2d2a32; color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 14px; max-width: 90vw; opacity: 0; pointer-events: none; transition: 0.25s; z-index: 30; }
 .toast.show { opacity: 1; transform: translateX(-50%); } .toast.bad { background: var(--bad); }
 [hidden] { display: none !important; }
+.badge.t-test { background: #f0e9fb; color: #7a4fc4; } .badge.opt { background: #f1eef1; color: var(--muted); }
