@@ -2,7 +2,7 @@ import * as C from './core.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
@@ -116,7 +116,7 @@ function viewAuth() {
   <div class="hero"><div class="logo">👶👶</div><h1>Theo dõi song thai</h1><p class="muted">Dữ liệu dùng chung cho cả gia đình, mở trên máy nào cũng thấy.</p></div>
   <form class="card" data-form="signin">
     <label>Email<input name="email" type="email" autocomplete="username" required></label>
-    <label>Mật khẩu<input name="pw" type="password" autocomplete="current-password" minlength="6" required></label>
+    <label>Mật khẩu<span class="pwbox"><input name="pw" type="password" autocomplete="current-password" minlength="6" required><button type="button" class="eye" data-act="togglePw" aria-label="Hiện mật khẩu">👁</button></span></label>
     <button class="btn" type="submit">Đăng nhập</button>
     <div class="row gap"><button class="btn ghost sm" type="button" data-act="signup">Tạo tài khoản mới</button>
     <button class="btn ghost sm" type="button" data-act="forgot">Quên mật khẩu</button></div>
@@ -190,7 +190,7 @@ function tabToday() {
   const symToday = byType('sym').find((e) => e.date === t && (e.warnings || []).length);
   const name = P().motherName ? `${esc(P().motherName)} ơi, ` : '';
 
-  return `<h1 class="greet">${name}hôm nay ${esc(C.fmtVNLong(t))}</h1>
+  return `<div class="row between"><h1 class="greet">${name}hôm nay ${esc(C.fmtVNLong(t))}</h1>${S.store.mode === 'cloud' ? `<button class="iconbtn" data-act="account" aria-label="Tài khoản">👤</button>` : ''}</div>
   ${bpWarn || symToday ? `<div class="card alert" data-act="tab" data-id="more">⚠️ ${bpWarn ? esc(bpWarn.text) : 'Hôm nay có ghi dấu hiệu cần liên hệ bác sĩ.'} <u>Xem số khẩn cấp</u></div>` : ''}
   <div class="card big">
     <div class="ga">${g >= 0 ? `${C.gaParts(g).weeks}<small> tuần </small>${C.gaParts(g).days}<small> ngày</small>` : 'Chưa bắt đầu'}</div>
@@ -395,7 +395,7 @@ function tabMore() {
   <h2>Hồ sơ</h2>
   <div class="card tap row between" data-act="profile"><div><b>${esc(p.motherName || 'Mẹ')}</b> · ${esc(nameA())} & ${esc(nameB())}<div class="small muted">Dự sinh ${edd() ? C.fmtVN(edd()) : '–'} · Song thai 2 bánh nhau (DCDA)</div></div><span>›</span></div>
 
-  ${S.store.mode === 'cloud' ? familySection() : `<div class="card small">Chế độ <b>chỉ trên máy này</b>. Dữ liệu chưa đồng bộ giữa các máy.</div>`}
+  ${S.store.mode === 'cloud' ? accountSection() + familySection() : `<div class="card small">Chế độ <b>chỉ trên máy này</b>. Dữ liệu chưa đồng bộ giữa các máy.</div>`}
 
   <h2>Sao lưu</h2>
   <div class="card"><div class="row gap wrap"><button class="btn sm" data-act="export">Tải file sao lưu</button>
@@ -418,8 +418,12 @@ function familySection() {
     <form class="row gap" data-form="invite" style="margin-top:8px"><input name="email" type="email" placeholder="Email người muốn mời" required><button class="btn sm" type="submit">Mời</button></form>
     <p class="small muted">Người được mời mở link app, tạo tài khoản bằng đúng email này, xác minh email, rồi bấm Tham gia.${isOwner ? '' : ''}</p>
     ${S.user && !S.user.emailVerified ? `<p class="small warn">Email của bạn chưa xác minh. <button class="link" data-act="verify">Gửi lại email xác minh</button></p>` : ''}
-    <button class="btn sm ghost" data-act="signout">Đăng xuất</button>
   </div>`;
+}
+function accountSection() {
+  return `<h2>Tài khoản</h2>
+  <div class="card"><div class="small">Đang đăng nhập: <b>${esc(S.user.email)}</b></div>
+  <button class="btn ghost bad full" data-act="signout">Đăng xuất</button></div>`;
 }
 
 // ---------- Biểu đồ SVG ----------
@@ -590,7 +594,9 @@ const ACTIONS = {
   toggle: (el) => { S.open[el.dataset.id] = !S.open[el.dataset.id]; render(); },
   closeModal: () => { S.modal = null; render(); },
   modalDelete: () => { const m = S.modal; if (!confirm('Chắc chắn?')) return; S.modal = null; act(m.onDelete, 'Đã xoá'); },
-  signout: () => act(() => S.store.signOut()),
+  signout: () => { if (confirm('Đăng xuất khỏi tài khoản này?')) act(() => S.store.signOut()); },
+  togglePw: (el) => { const i = el.parentElement.querySelector('input'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.textContent = show ? '🙈' : '👁'; el.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'); },
+  account: () => { S.tab = 'more'; render(); const h = [...document.querySelectorAll('h2')].find((x) => x.textContent === 'Tài khoản'); if (h) h.scrollIntoView({ behavior: 'smooth' }); },
   signup: () => {
     const f = document.querySelector('[data-form=signin]'); const d = Object.fromEntries(new FormData(f));
     if (!d.email || (d.pw || '').length < 6) return toast('Nhập email và mật khẩu (ít nhất 6 ký tự) rồi bấm Tạo tài khoản.', true);
