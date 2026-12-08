@@ -1,8 +1,9 @@
 import * as C from './core.js';
+import * as G from './growth.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
@@ -345,38 +346,97 @@ function hiddenBuiltins() {
 }
 
 // ---------- Tab: Hai bé ----------
+const LEVEL_CHIP = { ok: ['Bình thường', 'ok'], low: ['Nhỏ hơn chuẩn', 'bad'], high: ['Lớn hơn chuẩn', 'hot'], na: ['Ngoài bảng', 'muted'] };
+const fmtN = (v) => (v == null ? '–' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('vi-VN') : String(v).replace('.', ','));
+
+// Cờ nhắc theo chuẩn song thai (bổ sung cho C.scanFlags)
+function growthFlags(scan) {
+  const out = [];
+  if (!edd()) return out;
+  const g = C.gaDays(edd(), scan.date);
+  for (const k of ['a', 'b']) {
+    const r = G.assess('efw', scan[k]?.efw, g);
+    if (r && r.level === 'low') out.push(`${k === 'a' ? nameA() : nameB()} có cân nặng ước tính dưới bách phân vị 10 theo chuẩn song thai. Nên hỏi bác sĩ.`);
+  }
+  return out;
+}
+function allFlags(scan) { const f = C.scanFlags(scan); return { discordance: f.discordance, flags: [...f.flags, ...growthFlags(scan)] }; }
+
+function compareTable(scan) {
+  const g = edd() ? C.gaDays(edd(), scan.date) : null;
+  const rows = Object.keys(G.METRICS).filter((m) => num(scan.a?.[m]) || num(scan.b?.[m]));
+  if (!rows.length || g == null) return '';
+  const cell = (m, k) => {
+    const v = scan[k]?.[m]; if (!num(v)) return '<td class="muted">–</td>';
+    const r = G.assess(m, v, g); const [lab, cls] = LEVEL_CHIP[r.level];
+    return `<td><b>${fmtN(num(v))}</b>${r.pct ? `<div class="tiny muted">${r.pct}% chuẩn</div>` : ''}<span class="chip ${cls}" title="${esc(r.text)}">${lab}</span></td>`;
+  };
+  return `<table class="cmp"><thead><tr><th>Chỉ số</th><th>Chuẩn tuần ${C.gaShort(g)}<div class="tiny">BPV 10 · 50 · 90</div></th><th class="ca">${esc(nameA())}</th><th class="cb">${esc(nameB())}</th></tr></thead><tbody>
+  ${rows.map((m) => { const r = G.refAt(m, g); const M = G.METRICS[m];
+    return `<tr><td>${M.short}<div class="tiny muted">${M.unit}</div></td><td class="ref">${r ? `${fmtN(r.p10)} · <b>${fmtN(r.p50)}</b> · ${fmtN(r.p90)}` : '<span class="muted">không có</span>'}</td>${cell(m, 'a')}${cell(m, 'b')}</tr>`; }).join('')}
+  </tbody></table>
+  <p class="tiny muted">"% chuẩn" = số đo thực tế so với giá trị giữa (BPV 50) của song thai cùng tuần. Bình thường là nằm giữa BPV 10 và 90.</p>`;
+}
+
+function journey(scans) {
+  const items = [...scans].reverse().filter((s) => edd());
+  const g = ga();
+  const nowRef = g != null && g >= 15 * 7 && g <= 38 * 7 ? G.refAt('efw', g) : null;
+  const cards = items.map((s) => { const gd = C.gaDays(edd(), s.date); return `<div class="jcard tap" data-act="scanEdit" data-id="${s.id}">${G.bellySVG(gd, s.a, s.b, { width: 110, height: 110 })}
+    <div class="small"><b>Tuần ${C.gaShort(gd)}</b></div><div class="tiny"><span class="ca">${esc(s.a?.efw || '–')}</span> · <span class="cb">${esc(s.b?.efw || '–')}</span> g</div></div>`; });
+  if (g != null && g > 0) cards.push(`<div class="jcard now">${G.bellySVG(g, {}, {}, { width: 110, height: 110 })}<div class="small"><b>Hôm nay ${C.gaShort(g)}</b></div><div class="tiny muted">${nowRef ? `chuẩn ~${fmtN(nowRef.p50)} g/bé` : 'minh hoạ'}</div></div>`);
+  return cards.length ? `<h2>Hành trình lớn lên</h2><div class="journey">${cards.join('')}</div><p class="tiny muted">Hình minh hoạ đơn giản, không đúng tỉ lệ thật. Kích thước bé vẽ theo cân nặng ước tính, tư thế theo ngôi thai đã nhập.</p>` : '';
+}
+
 function tabTwins() {
   const scans = byType('scan');
   const last = scans[0];
-  const sum = last ? C.scanFlags(last) : null;
+  const sum = last ? allFlags(last) : null;
   const ptsA = [], ptsB = [];
   if (edd()) for (const s of scans) {
     const x = C.gaDays(edd(), s.date) / 7;
     if (num(s.a?.efw)) ptsA.push({ x, y: num(s.a.efw) });
     if (num(s.b?.efw)) ptsB.push({ x, y: num(s.b.efw) });
   }
+  const xs = [...ptsA, ...ptsB].map((p) => p.x);
+  const refBand = xs.length ? refBandFor(Math.min(...xs), Math.max(...xs)) : null;
   return `<h1>Hai bé</h1>
   <button class="btn" data-act="scanAdd">+ Thêm kết quả siêu âm</button>
-  ${last ? `<div class="card">
-    <div class="small muted">Lần gần nhất ${C.fmtVN(last.date)}${edd() ? ` · tuần ${gaOf(last.date)}` : ''}</div>
+  ${journey(scans)}
+  ${last ? `<h2>Lần siêu âm gần nhất</h2><div class="card">
+    <div class="small muted">${C.fmtVN(last.date)}${edd() ? ` · tuần ${gaOf(last.date)}` : ''}</div>
     <div class="twins">
       ${['a', 'b'].map((k) => `<div class="baby ${k}"><div class="bn">${esc(k === 'a' ? nameA() : nameB())}</div>
-        <div class="efw">${last[k]?.efw ? esc(last[k].efw) + '<small> g</small>' : '–'}</div>
+        <div class="efw">${last[k]?.efw ? fmtN(num(last[k].efw)) + '<small> g</small>' : '–'}</div>
         <div class="small muted">${[last[k]?.centile !== '' && last[k]?.centile != null ? `BPV ${esc(last[k].centile)}` : '', last[k]?.pres ? esc(last[k].pres) : '', last[k]?.fhr ? `tim ${esc(last[k].fhr)}` : ''].filter(Boolean).join(' · ')}</div></div>`).join('')}
     </div>
-    ${sum.discordance != null ? `<div class="center-text">Chênh lệch cân nặng: <b>${sum.discordance}%</b></div>` : ''}
+    ${sum.discordance != null ? `<div class="center-text">Chênh lệch cân nặng hai bé: <b>${sum.discordance}%</b> ${sum.discordance < 20 ? '<span class="chip ok">dưới 20%</span>' : ''}</div>` : ''}
     ${sum.flags.map((f) => `<div class="alert small">⚠️ ${esc(f)}</div>`).join('')}
-  </div>` : `<div class="card muted">Chưa có kết quả siêu âm. Sau mỗi lần siêu âm, nhập cân nặng ước tính (EFW) của từng bé để theo dõi.</div>`}
-  ${ptsA.length + ptsB.length >= 2 ? `<h2>Cân nặng ước tính theo tuần</h2><div class="card">${lineChart([
-    { name: nameA(), cls: 'sa', pts: ptsA }, { name: nameB(), cls: 'sb', pts: ptsB }], { unit: 'g' })}</div>` : ''}
+    <h3>So với chuẩn song thai</h3>
+    ${compareTable(last) || `<p class="small muted">Nhập thêm cân nặng ước tính và các chỉ số BPD, HC, AC, FL (có trên phiếu siêu âm) để so với chuẩn. Chuẩn có từ tuần 15 đến 38.</p>`}
+  </div>` : `<div class="card muted">Chưa có kết quả siêu âm. Sau mỗi lần siêu âm, nhập cân nặng ước tính (EFW) và các chỉ số trên phiếu của từng bé để so với chuẩn song thai.</div>`}
+  ${ptsA.length + ptsB.length >= 1 ? `<h2>Cân nặng ước tính so với chuẩn</h2><div class="card">${lineChart([
+    { name: nameA(), cls: 'sa', pts: ptsA }, { name: nameB(), cls: 'sb', pts: ptsB }], { unit: 'g', refBand })}
+    <p class="tiny muted">Vùng xanh: khoảng bình thường (BPV 10–90) của song thai 2 bánh nhau. Nét đứt: giá trị giữa (BPV 50).</p></div>` : ''}
   ${scans.length ? `<h2>Các lần siêu âm</h2>${scans.map((s) => {
-    const f = C.scanFlags(s);
+    const f = allFlags(s);
     return `<div class="card row between tap" data-act="scanEdit" data-id="${s.id}">
       <div><b>${C.fmtVN(s.date)}</b> <span class="muted small">${edd() ? 'tuần ' + gaOf(s.date) : ''}</span>
       <div class="small">${esc(nameA())}: ${esc(s.a?.efw || '–')} g · ${esc(nameB())}: ${esc(s.b?.efw || '–')} g${f.discordance != null ? ` · lệch ${f.discordance}%` : ''}</div></div>
       ${f.flags.length ? '<span class="chip bad">Hỏi BS</span>' : '<span class="muted">›</span>'}</div>`;
   }).join('')}` : ''}
-  <p class="muted small">Chênh lệch = (bé lớn − bé nhỏ) ÷ bé lớn × 100. App nhắc hỏi bác sĩ khi chênh từ 20% trở lên hoặc có bé dưới bách phân vị (BPV) 10, theo ngưỡng NICE NG137 (1.4.20–1.4.22). App không chẩn đoán.</p>`;
+  <div class="card small muted">
+    <p><b>Chuẩn so sánh:</b> <a href="${G.GROWTH_SOURCE.url}" target="_blank" rel="noopener">${esc(G.GROWTH_SOURCE.name)}</a>. Đây là chuẩn đo trên song thai 2 bánh nhau ở Hoa Kỳ; song thai thường nhỏ hơn thai đơn từ khoảng tuần 32. Máy siêu âm ở Việt Nam có thể dùng chuẩn khác (thường là chuẩn thai đơn), nên bách phân vị trên phiếu có thể khác số trong app.</p>
+    <p>Chênh lệch = (bé lớn − bé nhỏ) ÷ bé lớn × 100. App nhắc hỏi bác sĩ khi chênh từ 20% trở lên hoặc có bé dưới bách phân vị 10 (NICE NG137, 1.4.20–1.4.22). Kết quả chỉ để tham khảo, bác sĩ là người đánh giá.</p>
+  </div>`;
+}
+
+function refBandFor(x0, x1) {
+  const lo = Math.max(G.MIN_WEEK, Math.floor(x0) - 1), hi = Math.min(G.MAX_WEEK, Math.ceil(x1) + 1);
+  if (lo >= hi) return null;
+  const pts = [];
+  for (let w = lo; w <= hi; w += 0.5) { const r = G.refAt('efw', w * 7); if (r) pts.push({ x: w, p10: r.p10, p50: r.p50, p90: r.p90 }); }
+  return pts;
 }
 
 // ---------- Tab: Mẹ ----------
@@ -493,30 +553,35 @@ function accountSection() {
 }
 
 // ---------- Biểu đồ SVG ----------
-function lineChart(series, { unit = '', band = null } = {}) {
-  const W = 340, H = 190, L = 44, R = 10, T = 12, B = 28;
+function lineChart(series, { unit = '', band = null, refBand = null } = {}) {
+  const W = 340, H = 200, L = 46, R = 10, T = 12, B = 28;
   const all = series.flatMap((s) => s.pts);
-  if (!all.length) return '';
-  let x0 = Math.min(...all.map((p) => p.x)), x1 = Math.max(...all.map((p) => p.x));
-  let y0 = Math.min(...all.map((p) => p.y)), y1 = Math.max(...all.map((p) => p.y));
+  if (!all.length && !refBand) return '';
+  const xsAll = [...all.map((p) => p.x), ...(refBand || []).map((p) => p.x)];
+  const ysAll = [...all.map((p) => p.y), ...(refBand || []).flatMap((p) => [p.p10, p.p90])];
+  let x0 = Math.min(...xsAll), x1 = Math.max(...xsAll);
+  let y0 = Math.min(...ysAll), y1 = Math.max(...ysAll);
   if (band) { y0 = Math.min(y0, band[0]); y1 = Math.max(y1, band[1]); }
   if (x1 - x0 < 2) { x0 -= 1; x1 += 1; }
-  const pad = (y1 - y0) * 0.1 || 1; y0 -= pad; y1 += pad;
+  const pad = (y1 - y0) * 0.08 || 1; y0 = Math.max(0, y0 - pad); y1 += pad;
   const sx = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - R);
   const sy = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
   const ticksY = [0, 0.5, 1].map((f) => y0 + f * (y1 - y0));
   const ticksX = [x0, (x0 + x1) / 2, x1];
   const fmt = (v) => (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10);
+  const rb = refBand && refBand.length > 1 ? `<polygon class="refband" points="${[...refBand.map((p) => `${sx(p.x)},${sy(p.p90)}`), ...[...refBand].reverse().map((p) => `${sx(p.x)},${sy(p.p10)}`)].join(' ')}"/>
+    <polyline class="refmid" points="${refBand.map((p) => `${sx(p.x)},${sy(p.p50)}`).join(' ')}"/>` : '';
   return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img">
     ${band ? `<rect x="${L}" y="${sy(band[1])}" width="${W - L - R}" height="${sy(band[0]) - sy(band[1])}" class="band"/>` : ''}
     ${ticksY.map((v) => `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" class="grid"/><text x="${L - 6}" y="${sy(v) + 4}" text-anchor="end">${fmt(v)}</text>`).join('')}
+    ${rb}
     ${ticksX.map((v) => `<text x="${sx(v)}" y="${H - 8}" text-anchor="middle">t${Math.round(v)}</text>`).join('')}
     ${series.map((s) => {
       const pts = [...s.pts].sort((a, b) => a.x - b.x);
       return `<polyline class="${s.cls}" points="${pts.map((p) => `${sx(p.x)},${sy(p.y)}`).join(' ')}"/>${pts.map((p) => `<circle class="${s.cls}" cx="${sx(p.x)}" cy="${sy(p.y)}" r="3.5"/>`).join('')}`;
     }).join('')}
   </svg>
-  ${series.length > 1 ? `<div class="legend">${series.map((s) => `<span class="${s.cls}">● ${esc(s.name)}</span>`).join('')}</div>` : ''}
+  ${series.length > 1 ? `<div class="legend">${series.map((s) => `<span class="${s.cls}">● ${esc(s.name)}</span>`).join('')}${refBand ? '<span class="refl">▬ chuẩn</span>' : ''}</div>` : ''}
   <div class="small muted center-text">Trục ngang: tuần thai · đơn vị ${unit}</div>`;
 }
 
@@ -570,14 +635,18 @@ const MODALS = {
       <div class="grid2">${inp(k + '_efw', 'Cân nặng ước tính (g)', v[k]?.efw ?? '', 'number', 'min="1" max="6000" inputmode="numeric"')}${inp(k + '_centile', 'Bách phân vị (nếu có)', v[k]?.centile ?? '', 'number', 'min="0" max="100" inputmode="decimal"')}</div>
       <div class="grid2"><label>Ngôi thai<select name="${k}_pres">${['', 'Ngôi đầu', 'Ngôi mông', 'Ngôi ngang', 'Chưa rõ'].map((o) => `<option ${v[k]?.pres === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
       ${inp(k + '_fhr', 'Tim thai (lần/phút)', v[k]?.fhr ?? '', 'number', 'min="50" max="250" inputmode="numeric"')}</div>
+      <div class="grid2">${inp(k + '_bpd', 'BPD – lưỡng đỉnh (mm)', v[k]?.bpd ?? '', 'number', 'step="0.1" min="1" max="120" inputmode="decimal"')}${inp(k + '_hc', 'HC – chu vi đầu (mm)', v[k]?.hc ?? '', 'number', 'step="0.1" min="1" max="400" inputmode="decimal"')}</div>
+      <div class="grid2">${inp(k + '_ac', 'AC – chu vi bụng (mm)', v[k]?.ac ?? '', 'number', 'step="0.1" min="1" max="450" inputmode="decimal"')}${inp(k + '_fl', 'FL – xương đùi (mm)', v[k]?.fl ?? '', 'number', 'step="0.1" min="1" max="100" inputmode="decimal"')}</div>
       ${inp(k + '_note', 'Ghi chú (ối, Doppler...)', v[k]?.note ?? '')}</fieldset>`;
     openModal({ title: e ? 'Sửa kết quả siêu âm' : 'Kết quả siêu âm', onDelete: e ? () => S.store.deleteEntry(e.id) : null,
-      html: inp('date', 'Ngày siêu âm', v.date, 'date', 'required') + baby('a', nameA()) + baby('b', nameB()) + `<label>Ghi chú chung, lời dặn bác sĩ<textarea name="note" rows="2">${esc(v.note || '')}</textarea></label>`,
+      html: inp('date', 'Ngày siêu âm', v.date, 'date', 'required') + `<p class="small muted">Chép số trên phiếu siêu âm. Ô nào không có thì để trống. Nếu phiếu ghi cm, nhân 10 để ra mm.</p>` + baby('a', nameA()) + baby('b', nameB()) + `<label>Ghi chú chung, lời dặn bác sĩ<textarea name="note" rows="2">${esc(v.note || '')}</textarea></label>`,
       onSubmit: async (d) => {
-        const pick = (k) => ({ efw: d[k + '_efw'] ? Number(d[k + '_efw']) : '', centile: d[k + '_centile'] === '' ? '' : Number(d[k + '_centile']), pres: d[k + '_pres'] || '', fhr: d[k + '_fhr'] ? Number(d[k + '_fhr']) : '', note: d[k + '_note'] || '' });
+        const n = (x) => (x ? Number(x) : '');
+        const pick = (k) => ({ efw: n(d[k + '_efw']), centile: d[k + '_centile'] === '' ? '' : Number(d[k + '_centile']), pres: d[k + '_pres'] || '', fhr: n(d[k + '_fhr']),
+          bpd: n(d[k + '_bpd']), hc: n(d[k + '_hc']), ac: n(d[k + '_ac']), fl: n(d[k + '_fl']), note: d[k + '_note'] || '' });
         const rec = { type: 'scan', date: d.date, a: pick('a'), b: pick('b'), note: d.note || '', by: S.user?.email || '' };
         await S.store.saveEntry(e ? e.id : 'scan_' + C.uid(), rec);
-        const f = C.scanFlags(rec); if (f.flags.length) setTimeout(() => toast(f.flags[0], true), 50);
+        const f = allFlags(rec); if (f.flags.length) setTimeout(() => toast(f.flags[0], true), 50);
       } });
   },
   labAdd(id) {

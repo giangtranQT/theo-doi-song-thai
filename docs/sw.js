@@ -1,6 +1,6 @@
 // Mạng trước, mất mạng thì dùng bản đã lưu: luôn có bản mới khi online, vẫn mở được khi offline.
-const CACHE = 'songthai-v7';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'core.js', 'store.js', 'firebase-config.js', 'vendor/firebase.js', 'manifest.webmanifest', 'icons/icon-180.png'];
+const CACHE = 'songthai-v8';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'core.js', 'store.js', 'growth.js', 'firebase-config.js', 'vendor/firebase.js', 'manifest.webmanifest', 'icons/icon-180.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
