@@ -3,7 +3,7 @@ import * as G from './growth.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
@@ -588,7 +588,7 @@ function lineChart(series, { unit = '', band = null, refBand = null } = {}) {
 // ======================= Modal (biểu mẫu) =======================
 function viewModal() {
   const m = S.modal;
-  return `<div class="overlay" data-act="closeModal"><form class="sheet" data-form="modal" onclick="event.stopPropagation()">
+  return `<div class="overlay" data-act="closeModal"><form class="sheet" data-form="modal">
     <div class="row between"><h2>${esc(m.title)}</h2><button type="button" class="link" data-act="closeModal">Đóng</button></div>
     ${m.html}
     <div class="row gap wrap"><button class="btn" type="submit">${esc(m.ok || 'Lưu')}</button>
