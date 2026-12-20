@@ -148,3 +148,8 @@ table.cmp tr.cur td { background: var(--pri2); font-weight: 600; }
 .chart .tiny-t { font-size: 9.5px; fill: var(--muted); }
 .chart circle.sa, .chart circle.sb { stroke: #fff; stroke-width: 2; }
 .chart .lbl { font-size: 11px; font-weight: 700; } .chart .lbl.sa { fill: var(--a); } .chart .lbl.sb { fill: var(--b); }
+.twinart { display: flex; justify-content: center; gap: 2px; }
+.twinart .bubble { display: block; }
+.jcard { width: 136px; }
+.card.big { position: relative; }
+.gaart { position: absolute; right: 12px; top: 12px; }

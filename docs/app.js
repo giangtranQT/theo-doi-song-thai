@@ -1,11 +1,12 @@
 import * as C from './core.js';
 import * as G from './growth.js';
+import * as F from './fetusart.js';
 import * as K from './content.js';
 import * as PH from './photos.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
@@ -264,6 +265,7 @@ function tabToday() {
   return `<div class="row between"><h1 class="greet">${name}hôm nay ${esc(C.fmtVNLong(t))}</h1>${S.store.mode === 'cloud' ? `<button class="iconbtn" data-act="account" aria-label="Tài khoản">👤</button>` : ''}</div>
   ${bpWarn || symToday ? `<div class="card alert" data-act="tab" data-id="more">⚠️ ${bpWarn ? esc(bpWarn.text) : 'Hôm nay có ghi dấu hiệu cần liên hệ bác sĩ.'} <u>Xem số khẩn cấp</u></div>` : ''}
   <div class="card big">
+    ${g >= 0 ? `<div class="gaart">${F.twinsArt(g, {}, {}, { size: 64 })}</div>` : ''}
     <div class="ga">${g >= 0 ? `${C.gaParts(g).weeks}<small> tuần </small>${C.gaParts(g).days}<small> ngày</small>` : 'Chưa bắt đầu'}</div>
     <div class="muted">Tam cá nguyệt ${C.trimester(Math.max(g, 0))} · ${esc(nameA())} & ${esc(nameB())}</div>
     <div class="bar"><i style="width:${pct}%"></i></div>
@@ -390,10 +392,10 @@ function journey(scans) {
   const items = [...scans].reverse().filter((s) => edd());
   const g = ga();
   const nowRef = g != null && g >= 15 * 7 && g <= 38 * 7 ? G.refAt('efw', g) : null;
-  const cards = items.map((s) => { const gd = C.gaDays(edd(), s.date); return `<div class="jcard tap" data-act="scanEdit" data-id="${s.id}">${G.bellySVG(gd, s.a, s.b, { width: 110, height: 110 })}
+  const cards = items.map((s) => { const gd = C.gaDays(edd(), s.date); return `<div class="jcard tap" data-act="scanEdit" data-id="${s.id}">${F.twinsArt(gd, s.a, s.b, { size: 56 })}
     <div class="small"><b>Tuần ${C.gaShort(gd)}</b></div><div class="tiny"><span class="ca">${esc(s.a?.efw || '–')}</span> · <span class="cb">${esc(s.b?.efw || '–')}</span> g</div></div>`; });
-  if (g != null && g > 0) cards.push(`<div class="jcard now">${G.bellySVG(g, {}, {}, { width: 110, height: 110 })}<div class="small"><b>Hôm nay ${C.gaShort(g)}</b></div><div class="tiny muted">${nowRef ? `chuẩn ~${fmtN(nowRef.p50)} g/bé` : 'minh hoạ'}</div></div>`);
-  return cards.length ? `<h2>Hành trình lớn lên</h2><div class="journey">${cards.join('')}</div><p class="tiny muted">Hình minh hoạ đơn giản, không đúng tỉ lệ thật. Kích thước bé vẽ theo cân nặng ước tính, tư thế theo ngôi thai đã nhập.</p>` : '';
+  if (g != null && g > 0) cards.push(`<div class="jcard now">${F.twinsArt(g, {}, {}, { size: 56 })}<div class="small"><b>Hôm nay ${C.gaShort(g)}</b></div><div class="tiny muted">${nowRef ? `chuẩn ~${fmtN(nowRef.p50)} g/bé` : 'minh hoạ'}</div></div>`);
+  return cards.length ? `<h2>Hành trình lớn lên</h2><div class="journey">${cards.join('')}</div><p class="tiny muted">Hình minh hoạ tự vẽ, không đúng tỉ lệ thật. Mỗi bé một túi ối (viền hồng: bé A, viền xanh: bé B). Hình bé thay đổi theo tuổi thai và chiếm túi ối nhiều dần; tư thế theo ngôi thai đã nhập.</p>` : '';
 }
 
 function tabTwins() {
