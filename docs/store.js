@@ -153,7 +153,7 @@ export async function createCloudStore(config) {
     async importAll(json) {
       const fam = json.family || {};
       await fb.updateDoc(famRef(), {
-        profile: fam.profile || {}, appts: fam.appts || {}, meds: fam.meds || {}, checklist: fam.checklist || {},
+        profile: fam.profile || {}, appts: fam.appts || {}, meds: fam.meds || {}, checklist: fam.checklist || {}, preterm: fam.preterm || {},
       });
       const ids = Object.entries(json.entries || {});
       for (let i = 0; i < ids.length; i += 400) {

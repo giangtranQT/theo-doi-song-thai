@@ -1,9 +1,11 @@
 import * as C from './core.js';
 import * as G from './growth.js';
+import * as K from './content.js';
+import * as PH from './photos.js';
 import { createLocalStore, createCloudStore } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.8.0';
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === '' || v == null ? '' : Number(v));
@@ -22,6 +24,7 @@ const S = {
   phase: 'loading', // loading | auth | invited | setup | main | error
   invite: null, tab: 'today', modal: null, msg: '', busy: false, unsub: null,
   open: {}, // mục đang mở rộng trong lịch khám
+  tool: null, q: '', cat: 'all', foodQ: '', foodG: -1, guideSec: null, article: null, hcg: null,
 };
 
 // ======================= Khởi động =======================
@@ -127,23 +130,26 @@ function render() {
   else html = viewMain();
   const scroll = window.scrollY;
   // Giữ nội dung đang gõ khi dữ liệu đồng bộ làm vẽ lại màn hình
-  const key = S.phase + '|' + S.tab;
+  const key = S.phase + '|' + S.tab + '|' + (S.tool || '');
   const keep = [];
   const sameModal = S.modal && S.modal === lastModal;
   root.querySelectorAll('[data-form] input, [data-form] textarea, [data-form] select').forEach((el) => {
     if (!el.name || el.type === 'checkbox' || el.type === 'radio' || el.type === 'file' || el.readOnly) return;
     const f = el.closest('[data-form]').dataset.form;
     if (f === 'modal' ? !sameModal : lastKey !== key) return;
-    keep.push([f, el.name, el.value, el === document.activeElement]);
+    const focus = el === document.activeElement;
+    let sel = null; try { sel = focus ? [el.selectionStart, el.selectionEnd] : null; } catch {}
+    keep.push([f, el.name, el.value, focus, sel]);
   });
   root.innerHTML = html + (S.modal ? viewModal() : '');
-  for (const [f, n, v, focus] of keep) {
+  for (const [f, n, v, focus, sel] of keep) {
     const el = root.querySelector(`[data-form="${f}"] [name="${n}"]`);
-    if (el) { el.value = v; if (focus) el.focus(); }
+    if (el) { el.value = v; if (focus) { el.focus(); try { if (sel && sel[0] != null) el.setSelectionRange(sel[0], sel[1]); } catch {} } }
   }
   lastKey = key; lastModal = S.modal;
   if (S.phase === 'main' && !S.modal) window.scrollTo(0, scroll);
   document.body.classList.toggle('noscroll', !!S.modal);
+  PH.hydrate(root).catch(() => {});
 }
 
 function viewError() {
@@ -231,10 +237,10 @@ function localBanner() {
 
 // ---------- Khung chính ----------
 const TABS = [
-  ['today', '🏠', 'Hôm nay'], ['sched', '📅', 'Lịch khám'], ['twins', '👶', 'Hai bé'], ['mom', '🤰', 'Mẹ'], ['more', '☰', 'Thêm'],
+  ['today', '🏠', 'Hôm nay'], ['sched', '📅', 'Lịch khám'], ['twins', '👶', 'Hai bé'], ['mom', '🤰', 'Mẹ'], ['tools', '🧰', 'Tiện ích'], ['more', '☰', 'Thêm'],
 ];
 function viewMain() {
-  const v = { today: tabToday, sched: tabSched, twins: tabTwins, mom: tabMom, more: tabMore }[S.tab]();
+  const v = { today: tabToday, sched: tabSched, twins: tabTwins, mom: tabMom, tools: tabTools, more: tabMore }[S.tab]();
   return `<main class="page">${v}</main>
   <nav class="tabbar">${TABS.map(([id, ic, t]) => `<button class="${S.tab === id ? 'on' : ''}" data-act="tab" data-id="${id}"><span>${ic}</span>${t}</button>`).join('')}</nav>`;
 }
@@ -266,8 +272,10 @@ function tabToday() {
     <div class="muted small">Kế hoạch sinh: <b>${esc(C.BIRTH_PLANS[P().birthPlan || 'undecided'])}</b>. Thời điểm và cách sinh do bác sĩ quyết định.</div>
   </div>
 
+  ${todayExtras(g)}
   <h2>Lịch sắp tới</h2>
   ${next ? apptCard(next, true) : `<div class="card muted">Không còn lịch khám nào.</div>`}
+  ${questionsHint()}
 
   <h2>Việc hôm nay</h2>
   <div class="card">
@@ -527,7 +535,7 @@ function tabMore() {
   <p class="small muted">Nên tải file sao lưu định kỳ và cất vào iCloud Drive.</p></div>
 
   <h2>Nguồn tham khảo</h2>
-  <div class="card small"><ul>${Object.values(C.SOURCES).map((s) => `<li><a href="${s.url}" target="_blank" rel="noopener">${esc(s.name)}</a></li>`).join('')}</ul></div>
+  <div class="card small"><ul>${[...Object.values(C.SOURCES), ...Object.values(K.REFS), G.GROWTH_SOURCE].map((s) => `<li><a href="${s.url}" target="_blank" rel="noopener">${esc(s.name)}</a></li>`).join('')}</ul></div>
   <p class="disclaimer">Phiên bản ${APP_VERSION}. ${S.store.mode === 'cloud' && S.user ? `Đăng nhập: ${esc(S.user.email)}` : ''}</p>`;
 }
 
@@ -550,6 +558,264 @@ function accountSection() {
   <div class="card"><div class="small">Đang đăng nhập: <b>${esc(S.user.email)}</b></div>
   ${many ? `<div class="small" style="margin-top:8px">Bạn có ${S.memberOf.length} sổ theo dõi:</div>${S.memberOf.map((m) => `<div class="li small row between"><span>${m.owner ? 'Sổ riêng của bạn' : 'Sổ được mời' + (m.ownerEmail ? ' (' + esc(m.ownerEmail) + ')' : '')}</span>${m.fid === S.fid ? '<b>đang mở</b>' : `<button class="link" data-act="switchFam" data-id="${m.fid}">mở sổ này</button>`}</div>`).join('')}` : ''}
   <button class="btn ghost bad full" data-act="signout">Đăng xuất</button></div>`;
+}
+
+// ======================= Tiện ích =======================
+const srcLinks = (keys) => (keys || []).map((k) => C.SOURCES[k] || K.REFS[k]).filter(Boolean)
+  .map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${esc(s.name)}</a>`).join(', ');
+const srcLine = (keys) => `<p class="tiny muted">Nguồn: ${srcLinks(keys)}</p>`;
+const moodOf = (id) => K.MOODS.find((m) => m.id === id);
+
+// Danh sách tiện ích: [id, biểu tượng, tên, mô tả, nhóm, từ khoá tìm kiếm]
+const TOOL_CATS = [['all', 'Tất cả'], ['track', 'Theo dõi'], ['calc', 'Tra cứu & tính'], ['food', 'Dinh dưỡng'], ['prep', 'Chuẩn bị sinh'], ['memory', 'Kỷ niệm'], ['read', 'Cẩm nang']];
+const TOOLS = [
+  ['size', '🍊', 'Bé lớn bằng gì', 'Cân nặng chuẩn song thai tuần này, so với đồ vật quen thuộc', 'track', 'kich thuoc qua tuan'],
+  ['growth', '📈', 'Cân nặng hai bé so với chuẩn', 'Biểu đồ bách phân vị song thai 2 bánh nhau', 'track', 'bach phan vi efw bieu do', { tab: 'twins' }],
+  ['visits', '🗂️', 'Sổ khám', 'Câu hỏi cho bác sĩ, khoảnh khắc, các lần đã khám', 'track', 'cau hoi bac si kham'],
+  ['sched', '📅', 'Lịch khám thai', 'Mốc khám nào sắp tới, mốc nào không nên bỏ lỡ', 'track', 'lich hen', { tab: 'sched' }],
+  ['scan', '🔍', 'Đọc phiếu siêu âm', 'BPD, HC, AC, FL, EFW… nghĩa là gì', 'calc', 'phieu sieu am viet tat bpd hc ac fl efw ga edd fhr afi'],
+  ['preterm', '⏱️', 'Nguy cơ sinh non', 'Các yếu tố nguy cơ, dấu hiệu cần gọi ngay', 'calc', 'sinh non co tu cung'],
+  ['hcg', '🧪', 'Beta hCG', 'Bảng tham khảo theo tuần, tính thời gian tăng gấp đôi', 'calc', 'hcg beta thu thai'],
+  ['blood', '🩸', 'Xét nghiệm máu thường gặp', 'Mỗi xét nghiệm để làm gì, làm khi nào', 'calc', 'xet nghiem mau duong huyet ogtt viem gan nipt double triple'],
+  ['foods', '🥗', 'Tra cứu thực phẩm', 'Món nào ăn được, món nào nên tránh', 'food', 'an duoc khong thuc pham an toan ca phe'],
+  ['diet', '🍚', 'Ăn uống mỗi ngày', 'Nguyên tắc ăn uống, gợi ý 5 bữa, tự kiểm tra hằng ngày', 'food', 'thuc don dinh duong bua an'],
+  ['checklist', '🎒', 'Chuẩn bị cho 2 bé', 'Túi đi sinh, đồ ở nhà, giấy tờ', 'prep', 'tui di sinh do so sinh', { tab: 'more' }],
+  ['birthplan', '🏥', 'Kế hoạch sinh', 'Sinh thường hay sinh mổ với song thai', 'prep', 'sinh thuong sinh mo', { tab: 'more' }],
+  ['diary', '📔', 'Nhật ký cho con', 'Tâm trạng mỗi ngày, viết cho con, thêm ảnh', 'memory', 'nhat ky tam trang anh'],
+  ['guide', '📚', 'Cẩm nang', 'Bài ngắn theo từng quý và riêng cho song thai', 'read', 'bai viet cam nang'],
+];
+
+function tabTools() {
+  if (S.tool) return toolView(S.tool);
+  const q = K.norm(S.q);
+  const list = TOOLS.filter((t) => (S.cat === 'all' || t[4] === S.cat) && (!q || K.norm(t[2] + ' ' + t[3] + ' ' + t[5]).includes(q)));
+  return `<h1>Tiện ích cho mẹ</h1>
+  <form data-form="toolsearch" onsubmit="return false"><input name="q" type="search" placeholder="Tìm công cụ, tiện ích…" value="${esc(S.q)}" data-input="q" autocomplete="off"></form>
+  <div class="chips">${TOOL_CATS.map(([id, t]) => `<button class="fchip ${S.cat === id ? 'on' : ''}" data-act="toolCat" data-id="${id}">${t}</button>`).join('')}</div>
+  ${list.length ? list.map((t, i) => `<div class="card tool tap" data-act="tool" data-id="${t[0]}"><span class="tico">${t[1]}</span><div><b>${esc(t[2])}</b><div class="small muted">${esc(t[3])}</div></div><span class="muted">›</span></div>`).join('')
+    : `<div class="card muted">Không tìm thấy tiện ích phù hợp.</div>`}
+  ${disclaimer()}`;
+}
+
+function toolHead(title) {
+  return `<button class="link back" data-act="toolBack">‹ ${S.article ? 'Cẩm nang' : 'Tiện ích'}</button><h1>${esc(title)}</h1>`;
+}
+function toolView(id) {
+  const t = TOOLS.find((x) => x[0] === id);
+  const fn = { size: toolSize, visits: toolVisits, scan: toolScan, preterm: toolPreterm, hcg: toolHcg, blood: toolBlood, foods: toolFoods, diet: toolDiet, diary: toolDiary, guide: toolGuide }[id];
+  return fn ? fn(t) : '';
+}
+
+// ---------- Hôm nay: các thẻ bổ sung ----------
+function todayExtras(g) {
+  const out = [];
+  const w = g / 7;
+  // Nhật ký: chọn tâm trạng nhanh
+  const td = byType('diary').find((e) => e.date === today() && e.kind !== 'moment');
+  out.push(`<div class="card"><div class="row between"><b>Nhật ký cho con</b><button class="link small" data-act="tool" data-id="diary">Xem nhật ký</button></div>
+    <div class="small muted">Tâm trạng hôm nay${td && moodOf(td.mood) ? `: <b style="color:${moodOf(td.mood).color}">${esc(moodOf(td.mood).label)}</b>` : ''}</div>
+    <div class="chips">${K.MOODS.map((m) => `<button class="mood ${td && td.mood === m.id ? 'on' : ''}" data-act="moodQuick" data-id="${m.id}"><i style="background:${m.color}"></i>${m.label}</button>`).join('')}</div>
+    <button class="btn ghost sm full" data-act="diaryAdd">${td ? 'Viết tiếp cho con, thêm ảnh' : 'Viết cho con, thêm ảnh'}</button></div>`);
+  // Con ở đây + bé lớn bằng gì
+  if (w >= G.MIN_WEEK && w <= G.MAX_WEEK + 1) {
+    const ref = G.refAt('efw', Math.min(g, G.MAX_WEEK * 7));
+    const sz = ref && K.sizeFor(ref.p50);
+    out.push(`<div class="card tap" data-act="tool" data-id="growth"><div class="row between"><b>Các con đang ở đâu?</b><span class="muted">›</span></div>${centileChart(g)}</div>`);
+    if (sz) out.push(`<div class="card row gap tap" data-act="tool" data-id="size"><span class="tico big">${sz.icon}</span><div><div class="small muted">Tuần ${C.gaParts(g).weeks}, chuẩn song thai</div><b>Mỗi bé khoảng ${fmtN(ref.p50)} g, cỡ ${esc(sz.name)}</b></div></div>`);
+  } else if (g >= 0 && w < G.MIN_WEEK) {
+    out.push(`<div class="card small muted tap" data-act="tool" data-id="size">Chuẩn cân nặng song thai bắt đầu từ tuần ${G.MIN_WEEK}. Sau mốc đó, app so sánh từng bé với chuẩn và chấm vị trí của các con trên biểu đồ.</div>`);
+  }
+  return out.join('');
+}
+function questionsHint() {
+  const open = byType('question').filter((x) => !x.asked).length;
+  return `<div class="card row between tap small" data-act="tool" data-id="visits"><span>📝 ${open ? `<b>${open}</b> câu hỏi cho bác sĩ ở buổi khám tới` : 'Ghi sẵn câu hỏi cho bác sĩ ở buổi khám tới'}</span><span class="muted">›</span></div>`;
+}
+
+// Biểu đồ "Con ở đây": dải BPV 10–90 cân nặng song thai, chấm từng bé ở lần siêu âm gần nhất
+function centileChart(g) {
+  const W = 340, H = 170, L = 40, R = 12, T = 14, B = 24;
+  const x0 = G.MIN_WEEK, x1 = G.MAX_WEEK, y0 = 0, y1 = 3800;
+  const sx = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - R);
+  const sy = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  const band = G.TABLE.map((r) => ({ x: r.week, p10: r.efw.p10, p50: r.efw.p50, p90: r.efw.p90 }));
+  const poly = [...band.map((p) => `${sx(p.x)},${sy(p.p90)}`), ...[...band].reverse().map((p) => `${sx(p.x)},${sy(p.p10)}`)].join(' ');
+  const last = byType('scan').find((s) => num(s.a?.efw) || num(s.b?.efw));
+  let dots = '', note = 'Chưa có số đo. Nhập kết quả siêu âm để thấy vị trí của các con.';
+  if (last && edd()) {
+    const lx = C.gaDays(edd(), last.date) / 7;
+    if (lx >= x0 && lx <= x1) {
+      const dot = (k, cls, name) => { const v = num(last[k]?.efw); if (!v) return ''; const cy = sy(Math.min(v, y1));
+        return `<circle class="${cls}" cx="${sx(lx)}" cy="${cy}" r="5"/><text x="${sx(lx) + (k === 'a' ? -8 : 8)}" y="${k === 'a' ? cy - 7 : cy + 15}" text-anchor="${k === 'a' ? 'end' : 'start'}" class="lbl ${cls}">${esc(name)}</text>`; };
+      dots = dot('a', 'sa', nameA()) + dot('b', 'sb', nameB());
+      const r = (k) => { const a = G.assess('efw', last[k]?.efw, C.gaDays(edd(), last.date)); return a ? `${k === 'a' ? nameA() : nameB()}: ${a.text[0].toLowerCase() + a.text.slice(1)}` : ''; };
+      note = `Siêu âm ${C.fmtVN(last.date)} (tuần ${gaOf(last.date)}). ${[r('a'), r('b')].filter(Boolean).join('; ')}.`;
+    } else note = 'Lần siêu âm gần nhất nằm ngoài khoảng có chuẩn (tuần 15–38).';
+  }
+  const tx = Math.min(x1, Math.max(x0, g / 7));
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Vị trí cân nặng của hai bé so với chuẩn song thai">
+    ${[0, 1000, 2000, 3000].map((v) => `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" class="grid"/><text x="${L - 5}" y="${sy(v) + 4}" text-anchor="end">${v ? v / 1000 + 'kg' : '0'}</text>`).join('')}
+    <polygon class="refband" points="${poly}"/><polyline class="refmid" points="${band.map((p) => `${sx(p.x)},${sy(p.p50)}`).join(' ')}"/>
+    <text x="${W - R}" y="${sy(band[band.length - 1].p90) - 3}" text-anchor="end" class="tiny-t">BPV 90</text>
+    <text x="${W - R}" y="${sy(band[band.length - 1].p10) + 11}" text-anchor="end" class="tiny-t">BPV 10</text>
+    <line x1="${sx(tx)}" x2="${sx(tx)}" y1="${T}" y2="${H - B}" class="today"/><text x="${sx(tx)}" y="${T - 3}" text-anchor="middle" class="tiny-t">hôm nay</text>
+    ${[15, 20, 25, 30, 35, 38].map((v) => `<text x="${sx(v)}" y="${H - 6}" text-anchor="middle">t${v}</text>`).join('')}
+    ${dots}
+  </svg><p class="tiny muted">${esc(note)} Vùng xanh: khoảng bình thường của song thai 2 bánh nhau (Grantz 2016).</p>`;
+}
+
+// ---------- Bé lớn bằng gì ----------
+function toolSize(t) {
+  const g = ga();
+  const rows = G.TABLE.map((r) => { const s = K.sizeFor(r.efw.p50); const cur = g != null && C.gaParts(g).weeks === r.week;
+    return `<tr class="${cur ? 'cur' : ''}"><td>${r.week}</td><td>${fmtN(r.efw.p10)} – ${fmtN(r.efw.p90)}</td><td><b>${fmtN(r.efw.p50)}</b></td><td>${s.icon} ${esc(s.name)}</td></tr>`; }).join('');
+  const ref = g != null ? G.refAt('efw', g) : null; const sz = ref && K.sizeFor(ref.p50);
+  return `${toolHead(t[2])}
+  ${sz ? `<div class="card big center-text"><div class="huge">${sz.icon}</div><div class="small muted">Hôm nay ${C.gaLabel(g)}</div><b>Mỗi bé khoảng ${fmtN(ref.p50)} g, cỡ ${esc(sz.name)}</b>
+    <div class="small muted">Khoảng bình thường: ${fmtN(ref.p10)} – ${fmtN(ref.p90)} g</div></div>`
+    : `<div class="card small muted">Bảng chuẩn song thai có từ tuần ${G.MIN_WEEK} đến ${G.MAX_WEEK}.</div>`}
+  <div class="card"><table class="cmp"><thead><tr><th>Tuần</th><th>BPV 10–90 (g)</th><th>Giữa (g)</th><th>Cỡ khoảng</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="tiny muted">Cân nặng theo chuẩn song thai 2 bánh nhau: <a href="${G.GROWTH_SOURCE.url}" target="_blank" rel="noopener">${esc(G.GROWTH_SOURCE.name)}</a>. Phần "cỡ khoảng" chỉ là so sánh minh hoạ theo cân nặng, cân nặng đồ vật là ước lượng.</p>`;
+}
+
+// ---------- Sổ khám ----------
+function toolVisits(t) {
+  const qs = byType('question');
+  const moments = byType('diary').filter((e) => e.kind === 'moment');
+  const done = schedule().filter((x) => x.done && x.type !== 'med');
+  return `${toolHead(t[2])}
+  <div class="stats"><div><b>${done.length}</b><span>lượt đã khám</span></div><div><b>${moments.length}</b><span>khoảnh khắc</span></div><div><b>${qs.filter((q) => !q.asked).length}</b><span>câu hỏi chưa hỏi</span></div></div>
+  <h2>Câu hỏi cho bác sĩ <button class="btn sm right" data-act="questionAdd">+ Thêm</button></h2>
+  <div class="card">${qs.length ? qs.map((q) => `<div class="li"><label class="check"><input type="checkbox" data-change="asked" data-id="${q.id}" ${q.asked ? 'checked' : ''}><span class="${q.asked ? 'muted strike' : ''}">${esc(q.text)}</span></label>
+    ${q.answer ? `<div class="small note">Bác sĩ trả lời: ${esc(q.answer)}</div>` : ''}<button class="link small" data-act="questionEdit" data-id="${q.id}">sửa, ghi câu trả lời</button></div>`).join('')
+    : '<p class="small muted">Nghĩ ra câu hỏi lúc nào thì ghi lúc đó, đến buổi khám mở ra hỏi. Ví dụ: "Hai bé chênh nhau bao nhiêu là cần lo?"</p>'}</div>
+  <h2>Khoảnh khắc đáng nhớ <button class="btn sm right" data-act="momentAdd">+ Ghi</button></h2>
+  ${moments.length ? moments.map(diaryCard).join('') : '<div class="card small muted">Lần đầu nghe tim thai, lần đầu thấy hai bé trên màn hình, lần đầu con máy…</div>'}
+  <h2>Các lần đã khám</h2>
+  <div class="card">${done.length ? done.map((x) => `<div class="li small"><b>${esc(x.title)}</b> <span class="muted">${x.date ? C.fmtVN(x.date) : ''}</span>${x.note ? `<div class="muted">${esc(x.note)}</div>` : ''}</div>`).join('')
+    : '<p class="small muted">Chưa đánh dấu lần khám nào. Ở tab Lịch khám, bấm "Đã khám" sau mỗi lần đi khám.</p>'}</div>
+  <p class="tiny muted">Ảnh chỉ lưu trên máy này, không tải lên mạng và không có trong file sao lưu.</p>`;
+}
+
+// ---------- Nhật ký ----------
+function diaryCard(e) {
+  const m = moodOf(e.mood);
+  return `<div class="card tap" data-act="diaryEdit" data-id="${e.id}"><div class="row between"><b class="small">${C.fmtVN(e.date)}${edd() ? ` · tuần ${gaOf(e.date)}` : ''}</b>
+    ${m ? `<span class="chip" style="color:${m.color}">● ${esc(m.label)}</span>` : e.kind === 'moment' ? '<span class="chip hot">Khoảnh khắc</span>' : ''}</div>
+    ${e.title ? `<div><b>${esc(e.title)}</b></div>` : ''}${e.text ? `<div class="small pre">${esc(e.text)}</div>` : ''}
+    ${(e.photos || []).length ? `<div class="thumbs">${e.photos.map((p) => `<span class="ph"><img data-photo="${esc(p)}" alt=""></span>`).join('')}</div>` : ''}</div>`;
+}
+function toolDiary(t) {
+  const ds = byType('diary');
+  return `${toolHead(t[2])}
+  <div class="card"><div class="small muted">Hôm nay mẹ thấy thế nào?</div>
+  <div class="chips">${K.MOODS.map((m) => `<button class="mood" data-act="moodQuick" data-id="${m.id}"><i style="background:${m.color}"></i>${m.label}</button>`).join('')}</div>
+  <div class="row gap"><button class="btn sm" data-act="diaryAdd">Viết cho con, thêm ảnh</button><button class="btn sm ghost" data-act="momentAdd">Ghi khoảnh khắc</button></div></div>
+  ${ds.length ? ds.map(diaryCard).join('') : '<div class="card small muted">Chưa có trang nhật ký nào.</div>'}
+  <p class="tiny muted">Chữ được lưu như dữ liệu khác của app (cả gia đình cùng xem nếu dùng chung). Ảnh chỉ lưu trên máy này, không tải lên mạng và không có trong file sao lưu. Ghi triệu chứng sức khỏe ở tab Mẹ.</p>`;
+}
+
+// ---------- Đọc phiếu siêu âm ----------
+function toolScan(t) {
+  const g = ga();
+  const ref = (m) => { const r = m && g != null ? G.refAt(m, g) : null; return r ? `<div class="tiny muted">Chuẩn song thai tuần ${C.gaShort(g)}: ${fmtN(r.p10)} – ${fmtN(r.p90)} ${G.METRICS[m].unit}</div>` : ''; };
+  return `${toolHead(t[2])}
+  <div class="card"><b>Chép số trên phiếu vào app</b><p class="small muted">App so từng bé với chuẩn song thai và tính chênh lệch hai bé.</p><button class="btn full" data-act="scanAdd">Nhập số trên phiếu</button></div>
+  <h2>Phiếu mẫu</h2>
+  <div class="card sheetbox"><div class="tiny muted center-text">PHIẾU SIÊU ÂM THAI (minh hoạ)</div>${K.SAMPLE_SHEET.map(([k, v]) => `<div class="row between li ${k === 'EFW' ? 'hl' : ''}"><span>${k}</span><span>${v}</span></div>`).join('')}
+  <p class="tiny muted">Số trên phiếu mẫu chỉ để minh hoạ. Mỗi nơi in phiếu một kiểu, nhưng tên viết tắt thường giống nhau. Với song thai, phiếu thường ghi riêng cho từng bé (thai 1, thai 2 hoặc A, B).</p></div>
+  <h2>Các chữ viết tắt</h2>
+  ${K.SCAN_TERMS.map((x) => `<div class="card"><div class="row between"><b>${esc(x.k)}</b><span class="small muted">${esc(x.unit)}</span></div><div class="small"><b>${esc(x.name)}.</b> ${esc(x.what)}</div>${ref(x.metric)}</div>`).join('')}
+  ${srcLine(['ng137', 'nhsPrem', 'byt1807'])}`;
+}
+
+// ---------- Nguy cơ sinh non ----------
+function toolPreterm(t) {
+  const ans = (S.family && S.family.preterm) || {};
+  const sum = K.pretermSummary(ans);
+  return `${toolHead(t[2])}
+  <div class="card"><p class="small">Đánh dấu những điều đúng với mẹ:</p>
+  ${K.PRETERM_FACTORS.map((f) => `<label class="check"><input type="checkbox" ${f.fixed ? 'checked disabled' : `data-change="preterm" data-id="${f.id}" ${ans[f.id] ? 'checked' : ''}`}><span>${esc(f.label)}</span></label>`).join('')}
+  <div class="${sum.extra.length ? 'alert' : 'info-box'} small">${esc(sum.text)}</div></div>
+  <div class="card"><ul class="small">${K.PRETERM_FACTS.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
+  <p class="tiny muted">App không tính điểm nguy cơ; chỉ liệt kê các yếu tố NHS nêu để mẹ trao đổi với bác sĩ.</p>
+  ${srcLine(['nhsPrem', 'nhsTwins', 'ng137'])}`;
+}
+
+// ---------- Beta hCG ----------
+function toolHcg(t) {
+  const r = S.hcg;
+  return `${toolHead(t[2])}
+  <div class="card"><ul class="small">${K.HCG_FACTS.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
+  <h2>Tính mức tăng giữa 2 lần thử</h2>
+  <form class="card" data-form="hcg">
+    <div class="grid2">${inp('d1', 'Ngày thử lần 1', '', 'date', 'required')}${inp('v1', 'hCG lần 1 (mIU/mL)', '', 'number', 'min="0" step="any" inputmode="decimal" required')}</div>
+    <div class="grid2">${inp('d2', 'Ngày thử lần 2', '', 'date', 'required')}${inp('v2', 'hCG lần 2 (mIU/mL)', '', 'number', 'min="0" step="any" inputmode="decimal" required')}</div>
+    <button class="btn" type="submit">Tính</button>
+    ${r === false ? '<p class="small warn">Kiểm tra lại: ngày lần 2 phải sau lần 1, và giá trị phải lớn hơn 0.</p>' : ''}
+    ${r ? `<div class="info-box small">Sau ${r.hours} giờ (${Math.round(r.hours / 24 * 10) / 10} ngày), hCG ${r.pct >= 0 ? 'tăng' : 'giảm'} <b>${Math.abs(r.pct)}%</b> (gấp ${String(r.ratio).replace('.', ',')} lần).
+      ${r.doublingHours ? `Thời gian tăng gấp đôi ước tính: <b>${r.doublingHours} giờ</b> (khoảng ${Math.round(r.doublingHours / 24 * 10) / 10} ngày).` : ''}
+      <br>Đây chỉ là phép tính. Bác sĩ đánh giá kết quả cùng với siêu âm và triệu chứng.</div>` : ''}
+  </form>
+  <h2>Bảng tham khảo theo tuần</h2>
+  <div class="card"><table class="cmp"><thead><tr><th>Tuần tính từ kỳ kinh cuối</th><th>hCG (mIU/mL)</th></tr></thead><tbody>${K.HCG_TABLE.map(([w, v]) => `<tr><td>${w}</td><td>${v}</td></tr>`).join('')}</tbody></table>
+  <p class="tiny muted">Khoảng rất rộng và chỉ để tham khảo; với song thai hCG có thể cao hơn.</p></div>
+  ${srcLine(['ccHcg'])}`;
+}
+
+// ---------- Xét nghiệm máu ----------
+function toolBlood(t) {
+  return `${toolHead(t[2])}
+  <p class="small muted">Ghi kết quả của mẹ ở tab Mẹ → Xét nghiệm & chỉ số khác. Ngưỡng bình thường in trên phiếu của nơi xét nghiệm.</p>
+  ${K.BLOOD_TESTS.map((x) => `<div class="card"><b>${esc(x.name)}</b><div class="small muted">${esc(x.when)}</div><div class="small">${esc(x.what)}</div>${srcLine(x.src)}</div>`).join('')}
+  <button class="btn ghost full" data-act="labAdd">+ Ghi một kết quả xét nghiệm</button>`;
+}
+
+// ---------- Tra cứu thực phẩm ----------
+function toolFoods(t) {
+  const list = K.searchFoods(S.foodQ, S.foodG);
+  return `${toolHead(t[2])}
+  <form data-form="foodsearch" onsubmit="return false"><input name="foodQ" type="search" placeholder="Gõ tên món: cá hồi, phở tái, trứng…" value="${esc(S.foodQ)}" data-input="foodQ" autocomplete="off"></form>
+  <div class="chips"><button class="fchip ${S.foodG < 0 ? 'on' : ''}" data-act="foodG" data-id="-1">Tất cả</button>${K.FOOD_GROUPS.map((g, i) => `<button class="fchip ${S.foodG === i ? 'on' : ''}" data-act="foodG" data-id="${i}">${g}</button>`).join('')}</div>
+  ${list.length ? list.map((f) => { const [lab, cls] = K.FOOD_LEVEL[f.level]; return `<div class="card food ${f.level}"><div class="row between gap"><b class="small">${esc(f.name)}</b><span class="chip ${cls}">${lab}</span></div><div class="small muted">${esc(f.why)}</div></div>`; }).join('')
+    : '<div class="card small muted">Không có trong danh sách. Hỏi bác sĩ hoặc chọn món nấu chín kỹ.</div>'}
+  <div class="card small info-box">${esc(K.FOOD_AFTER)}</div>
+  ${srcLine(['nhsFood'])}`;
+}
+
+// ---------- Ăn uống mỗi ngày ----------
+function toolDiet(t) {
+  const log = S.entries.find((e) => e.id === 'diet_' + today()) || { done: {} };
+  const n = K.DIET_CHECK.filter((c) => (log.done || {})[c.id]).length;
+  return `${toolHead(t[2])}
+  <h2>Hôm nay <span class="small muted">${n}/${K.DIET_CHECK.length}</span></h2>
+  <div class="card">${K.DIET_CHECK.map((c) => `<label class="check"><input type="checkbox" data-change="diet" data-id="${c.id}" ${(log.done || {})[c.id] ? 'checked' : ''}><span>${esc(c.label)}</span></label>`).join('')}</div>
+  <h2>Nguyên tắc</h2>
+  <div class="card"><ul class="small">${K.DIET_TIPS.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
+  <h2>Gợi ý một ngày 5 bữa</h2>
+  <div class="card">${K.SAMPLE_MENU.map((m) => `<div class="li small"><b>${esc(m.meal)}</b><div>${esc(m.items)}</div></div>`).join('')}
+  <p class="tiny muted">Chỉ là ví dụ theo nguyên tắc ăn uống ở trên, không phải chỉ định. Mẹ bị tiểu đường thai kỳ, thiếu máu hay bệnh khác thì ăn theo hướng dẫn của bác sĩ.</p></div>
+  <h2>Ăn vặt lành mạnh</h2>
+  <div class="card"><ul class="small">${K.SNACKS.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
+  <h2>Vệ sinh thực phẩm</h2>
+  <div class="card"><ul class="small">${K.DIET_SAFETY.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
+  <button class="btn ghost full" data-act="tool" data-id="foods">Tra cứu món ăn được, nên tránh</button>
+  ${srcLine(['nhsDiet', 'nhsFood', 'nhsVit'])}`;
+}
+
+// ---------- Cẩm nang ----------
+function toolGuide(t) {
+  if (S.article) {
+    const a = K.ARTICLES.find((x) => x.id === S.article);
+    return `${toolHead(a.title)}<div class="card article">${a.body.map((p) => `<p>${esc(p)}</p>`).join('')}</div>${srcLine(a.src)}
+    <p class="tiny muted">Bài tóm tắt từ nguồn trên, không thay thế tư vấn của bác sĩ.</p>`;
+  }
+  const g = ga();
+  const cur = g == null ? null : g < 14 * 7 ? 'q1' : g < 28 * 7 ? 'q2' : 'q3';
+  return `${toolHead(t[2])}
+  ${K.GUIDE_SECTIONS.map((sec) => { const arts = K.ARTICLES.filter((a) => a.sec === sec.id); const open = S.guideSec === sec.id;
+    return `<div class="card"><div class="row between tap" data-act="guideSec" data-id="${sec.id}"><div><b>${esc(sec.title)}</b>${sec.id === cur ? ' <span class="chip ok">Mẹ đang ở đây</span>' : ''}<div class="small muted">${esc(sec.desc)}</div></div><span class="muted small">${arts.length} bài ${open ? '▴' : '▾'}</span></div>
+    ${open ? arts.map((a) => `<div class="li tap small" data-act="article" data-id="${a.id}">📄 ${esc(a.title)}</div>`).join('') : ''}</div>`; }).join('')}`;
 }
 
 // ---------- Biểu đồ SVG ----------
@@ -685,6 +951,42 @@ const MODALS = {
         `<div class="grid2">${inp('date', 'Ngày hẹn', '', 'date', 'required')}${inp('time', 'Giờ', '', 'time')}</div>` + inp('place', 'Nơi khám', P().hospital || '') + `<label>Ghi chú<textarea name="note" rows="2"></textarea></label>`,
       onSubmit: (d) => S.store.updateFamily({ ['appts.' + id]: { custom: true, title: d.title, type: d.type, date: d.date, time: d.time || '', place: d.place || '', note: d.note || '' } }) });
   },
+  diaryAdd(id, opts = {}) {
+    const e = id ? S.entries.find((x) => x.id === id) : null;
+    const kind = e ? e.kind || 'diary' : opts.kind || 'diary';
+    const v = e || { date: today(), mood: opts.mood || '', title: '', text: '', photos: [] };
+    const moment = kind === 'moment';
+    openModal({ title: moment ? (e ? 'Sửa khoảnh khắc' : 'Khoảnh khắc đáng nhớ') : (e ? 'Sửa nhật ký' : 'Nhật ký cho con'),
+      onDelete: e ? async () => { for (const p of e.photos || []) { await PH.delPhoto(p).catch(() => {}); PH.forget(p); } await S.store.deleteEntry(e.id); } : null,
+      html: inp('date', 'Ngày', v.date, 'date', 'required') +
+        (moment ? inp('title', 'Khoảnh khắc', v.title || '', 'text', 'required placeholder="Ví dụ: Lần đầu nghe tim hai bé"') :
+          `<div class="small">Tâm trạng</div><div class="chips">${K.MOODS.map((m) => `<label class="pill"><input type="radio" name="mood" value="${m.id}" ${v.mood === m.id ? 'checked' : ''}><span><i class="dot" style="background:${m.color}"></i>${m.label}</span></label>`).join('')}</div>`) +
+        `<label>${moment ? 'Ghi lại' : 'Viết cho con'}<textarea name="text" rows="4" placeholder="${moment ? 'Hôm đó thế nào, ai đi cùng mẹ…' : 'Hôm nay mẹ muốn kể cho hai con…'}">${esc(v.text || '')}</textarea></label>` +
+        ((v.photos || []).length ? `<div class="small">Ảnh đã có (tick để xoá)</div><div class="thumbs">${v.photos.map((p) => `<label class="ph sel"><img data-photo="${esc(p)}" alt=""><input type="checkbox" name="rmphoto" value="${esc(p)}"></label>`).join('')}</div>` : '') +
+        `<label>Thêm ảnh<input type="file" name="photos" accept="image/*" multiple></label><p class="tiny muted">Ảnh chỉ lưu trên máy này.</p>`,
+      onSubmit: async (d, fd) => {
+        const rm = fd.getAll('rmphoto');
+        for (const p of rm) { await PH.delPhoto(p).catch(() => {}); PH.forget(p); }
+        const photos = (v.photos || []).filter((p) => !rm.includes(p));
+        for (const f of fd.getAll('photos')) {
+          if (!f || !f.size) continue;
+          const pid = 'p' + C.uid();
+          await PH.putPhoto(pid, await PH.shrink(f));
+          photos.push(pid);
+        }
+        const rec = { type: 'diary', kind, date: d.date, text: d.text || '', photos, by: S.user?.email || '' };
+        if (moment) rec.title = d.title || ''; else rec.mood = d.mood || '';
+        await S.store.saveEntry(e ? e.id : 'dia_' + C.uid(), rec);
+      } });
+  },
+  questionAdd(id) {
+    const e = id ? S.entries.find((x) => x.id === id) : null;
+    const v = e || { text: '', answer: '', asked: false };
+    openModal({ title: e ? 'Câu hỏi cho bác sĩ' : 'Thêm câu hỏi cho bác sĩ', onDelete: e ? () => S.store.deleteEntry(e.id) : null,
+      html: `<label>Câu hỏi<textarea name="text" rows="3" required placeholder="Ví dụ: Hai bé chênh nhau bao nhiêu là cần theo dõi thêm?">${esc(v.text)}</textarea></label>` +
+        (e ? `<label>Bác sĩ trả lời<textarea name="answer" rows="3">${esc(v.answer || '')}</textarea></label><label class="check"><input type="checkbox" name="asked" ${v.asked ? 'checked' : ''}><span>Đã hỏi</span></label>` : ''),
+      onSubmit: (d) => S.store.saveEntry(e ? e.id : 'q_' + C.uid(), { type: 'question', date: e ? e.date : today(), text: d.text, answer: d.answer || '', asked: !!d.asked, by: S.user?.email || '' }) });
+  },
   profile() {
     const p = P();
     openModal({ title: 'Hồ sơ',
@@ -748,7 +1050,7 @@ function doJoin(deleteOwn) {
 
 const ACTIONS = {
   reload: () => location.reload(),
-  tab: (el) => { S.tab = el.dataset.id; render(); window.scrollTo(0, 0); },
+  tab: (el) => { S.tab = el.dataset.id; if (S.tab === 'tools') { S.tool = null; S.article = null; S.guideSec = null; } render(); window.scrollTo(0, 0); },
   toggle: (el) => { S.open[el.dataset.id] = !S.open[el.dataset.id]; render(); },
   closeModal: () => { S.modal = null; render(); },
   modalDelete: () => { const m = S.modal; if (!confirm('Chắc chắn?')) return; S.modal = null; act(m.onDelete, 'Đã xoá'); },
@@ -792,7 +1094,30 @@ const ACTIONS = {
   labAdd: (el) => MODALS.labAdd(el.dataset.id),
   medEdit: (el) => MODALS.medEdit(el.dataset.id),
   apptEdit: (el) => MODALS.apptEdit(el.dataset.id),
+  // Tiện ích
+  tool: (el) => {
+    const t = TOOLS.find((x) => x[0] === el.dataset.id);
+    if (t && t[6]) { S.tab = t[6].tab; S.tool = null; }
+    else { S.tab = 'tools'; S.tool = el.dataset.id; S.article = null; S.guideSec = null; }
+    render(); window.scrollTo(0, 0);
+  },
+  toolBack: () => { if (S.article) S.article = null; else S.tool = null; render(); window.scrollTo(0, 0); },
+  toolCat: (el) => { S.cat = el.dataset.id; render(); },
+  foodG: (el) => { S.foodG = Number(el.dataset.id); render(); },
+  guideSec: (el) => { S.guideSec = S.guideSec === el.dataset.id ? null : el.dataset.id; render(); },
+  article: (el) => { S.article = el.dataset.id; render(); window.scrollTo(0, 0); },
+  moodQuick: (el) => {
+    const td = byType('diary').find((e) => e.date === today() && e.kind !== 'moment');
+    if (td) act(() => S.store.saveEntry(td.id, { ...withoutId(td), mood: el.dataset.id }), 'Đã lưu tâm trạng');
+    else act(() => S.store.saveEntry('dia_' + C.uid(), { type: 'diary', kind: 'diary', date: today(), mood: el.dataset.id, text: '', photos: [], by: S.user?.email || '' }), 'Đã lưu tâm trạng');
+  },
+  diaryAdd: () => { const td = byType('diary').find((e) => e.date === today() && e.kind !== 'moment'); MODALS.diaryAdd(td ? td.id : null); },
+  diaryEdit: (el) => MODALS.diaryAdd(el.dataset.id),
+  momentAdd: () => MODALS.diaryAdd(null, { kind: 'moment' }),
+  questionAdd: () => MODALS.questionAdd(),
+  questionEdit: (el) => MODALS.questionAdd(el.dataset.id),
 };
+const withoutId = (e) => { const { id, ...rest } = e; return rest; };
 for (const k of ['weightAdd', 'bpAdd', 'symAdd', 'scanAdd', 'apptNew', 'profile']) ACTIONS[k] = ACTIONS[k] || (() => MODALS[k]());
 
 document.addEventListener('click', (ev) => {
@@ -810,6 +1135,14 @@ document.addEventListener('change', async (ev) => {
   } else if (k === 'medtick') {
     const id = 'med_' + today(); const cur = S.entries.find((e) => e.id === id) || { type: 'medlog', date: today(), taken: {} };
     act(() => S.store.saveEntry(id, { type: 'medlog', date: today(), taken: { ...(cur.taken || {}), [el.dataset.id]: el.checked } }));
+  } else if (k === 'asked') {
+    const q = S.entries.find((e) => e.id === el.dataset.id);
+    if (q) act(() => S.store.saveEntry(q.id, { ...withoutId(q), asked: el.checked }));
+  } else if (k === 'preterm') {
+    act(() => S.store.updateFamily({ ['preterm.' + el.dataset.id]: el.checked ? true : undefined }));
+  } else if (k === 'diet') {
+    const id = 'diet_' + today(); const cur = S.entries.find((e) => e.id === id) || { done: {} };
+    act(() => S.store.saveEntry(id, { type: 'diet', date: today(), done: { ...(cur.done || {}), [el.dataset.id]: el.checked } }));
   } else if (k === 'cl') {
     act(() => S.store.updateFamily({ ['checklist.' + el.dataset.id]: el.checked ? true : undefined }));
   } else if (k === 'import') {
@@ -842,10 +1175,18 @@ document.addEventListener('submit', async (ev) => {
       openFamily(fid);
     });
   }
+  if (kind === 'hcg') { S.hcg = K.hcgDoubling(d.v1, d.d1, d.v2, d.d2) || false; return render(); }
+  if (kind === 'toolsearch' || kind === 'foodsearch') return;
   if (kind === 'modal') {
     const m = S.modal; S.modal = null;
     await act(() => m.onSubmit(d, fd), m.ok ? null : 'Đã lưu');
   }
+});
+
+// Ô tìm kiếm: lọc ngay khi gõ
+document.addEventListener('input', (ev) => {
+  const k = ev.target.dataset.input; if (!k) return;
+  S[k] = ev.target.value; render();
 });
 
 boot();

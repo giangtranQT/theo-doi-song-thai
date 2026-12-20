@@ -4,6 +4,8 @@ Web theo dõi thai kỳ cho song thai 2 bánh nhau (DCDA). Giao diện tĩnh tr�
 
 - `docs/` — toàn bộ trang web (đưa lên GitHub Pages)
   - `core.js` lõi tính toán (tuổi thai, lịch khám, chênh lệch cân nặng, huyết áp, file .ics)
+  - `content.js` nội dung tra cứu có nguồn: thực phẩm, xét nghiệm máu, beta hCG, sinh non, phiếu siêu âm, cẩm nang
+  - `photos.js` ảnh nhật ký, chỉ lưu trên máy (IndexedDB), không lên Firebase, không có trong file sao lưu
   - `store.js` lưu trữ: chế độ trên máy (localStorage) hoặc Firebase
   - `firebase-config.js` dán cấu hình web Firebase vào đây; để `null` là chế độ trên máy
   - `firestore.rules` quy tắc bảo mật, dán vào Firebase Console → Firestore → Rules
