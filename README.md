@@ -10,6 +10,7 @@ Web theo dõi thai kỳ cho song thai 2 bánh nhau (DCDA). Giao diện tĩnh tr�
   - `firebase-config.js` dán cấu hình web Firebase vào đây; để `null` là chế độ trên máy
   - `firestore.rules` quy tắc bảo mật, dán vào Firebase Console → Firestore → Rules
   - `vendor/firebase.js` Firebase JS SDK 13.4.0 đóng gói sẵn (esbuild)
+  - `moi/` giao diện mới (v2, nền xanh, thanh bên trên máy tính, 6 mục: Hôm nay, Chỉ số các con, Ăn uống, Lịch khám, Hay dùng, Tiện ích). Dùng chung `store.js`, `core.js`, `growth.js`, `content.js`, `photos.js` và Firebase với app cũ nên thấy cùng dữ liệu. Mở tại `/moi/`. Điều hướng bằng `#` (ví dụ `#chi-so`, `#cong-cu/hcg`).
 - `build/` — test (`node build/test-core.mjs`), test giao diện (`node build/e2e.mjs`), tạo icon, đóng gói Firebase
 
 Nguồn y khoa ghi trong `core.js` (SOURCES). App không thay thế bác sĩ.
